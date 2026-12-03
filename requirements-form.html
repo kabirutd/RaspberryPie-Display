@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My daily report image requirements</title>
+<style>
+:root{font-family:system-ui,'Segoe UI',sans-serif;color:#173047;background:#eef4f7;font-size:16px}*{box-sizing:border-box}body{margin:0}header{background:#133447;color:white;padding:32px max(22px,calc((100% - 1100px)/2))}h1{line-height:1.2;font-size:2.2rem;margin:8px 0}header p{color:#dfedf1;max-width:800px}main{max-width:1144px;padding:22px;margin:auto}article{background:white;border:1px solid #d6e2e8;border-radius:12px;padding:24px;margin-bottom:20px}h2{font-size:1.45rem;margin:0 0 12px}h3{margin:0}p,li{line-height:1.6}a{color:#076774}header a{color:#bdebe5}.toolbar{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 8px}button,.file-button{font:inherit;cursor:pointer;border:1px solid #73929e;border-radius:6px;padding:9px 14px;background:white;color:#173047;display:inline-block}button.primary{background:#096b72;color:white;border-color:#096b72}button:hover,.file-button:hover{filter:brightness(.95)}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.file-button:focus-within{outline:3px solid #39adba;outline-offset:3px}.danger{color:#9e2828}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}.field{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:.94rem}input,select,textarea{font:inherit;font-weight:400;width:100%;padding:10px;border:1px solid #94aab5;border-radius:5px;background:#fff;color:#173047}textarea{min-height:78px;resize:vertical}.wide{grid-column:1/-1}.help{color:#536679;font-size:.9rem;font-weight:400}.note{padding:14px 18px;background:#eaf7f4;border-left:4px solid #096b72;margin:16px 0}.image-row{border:1px solid #cbdce3;border-radius:9px;margin:18px 0;padding:18px}.row-head{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:15px}.row-head button{padding:5px 10px;font-size:.88rem}#status{min-height:24px;font-size:.95rem}footer{color:#536679;font-size:.9rem;margin:22px 0}.print-only{display:none}.hidden-input{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.print-block{break-inside:avoid;margin-bottom:18px}.print-block dl{display:grid;grid-template-columns:32% 68%;margin:0}.print-block dt,.print-block dd{border-bottom:1px solid #ddd;padding:7px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.print-block dt{font-weight:600}noscript p{background:#fff0ce;padding:20px}@media(max-width:600px){h1{font-size:1.8rem}article{padding:18px}.row-head{align-items:flex-start}.grid{grid-template-columns:1fr}}@media print{body{background:white;color:#000}header{background:white;color:black;padding:0;border-bottom:2px solid black}header p{color:#333}header a,.no-print,#editor{display:none}main{padding:15px 0;max-width:none}.print-only{display:block}h1{font-size:22pt}.print-block{font-size:10pt}h2{font-size:15pt;break-after:avoid}h3{font-size:12pt;break-after:avoid}footer{font-size:9pt}}
+</style>
+</head>
+<body>
+<header><p>Fabric → report images → piSignage</p><h1>My daily report image requirements</h1><p>I’ll fill in one entry for every report page or filtered view I want on the TV. I can leave unknown details blank and add more images as needed.</p><a href="index.html">Back to setup docs</a></header>
+<main>
+<noscript><p>This form needs JavaScript to add images, save answers, and prepare a printable copy. I’ll open it in a browser with JavaScript enabled.</p></noscript>
+<div class="no-print">
+<div class="note"><strong>Tenant settings are already handled.</strong> There’s no tenant-settings checklist here. My answers stay in this browser unless I download or share them. This form does not submit anything to Fabric, piSignage, or GitHub.</div>
+<div class="toolbar"><button type="button" class="primary" id="download">Download my answers</button><label class="file-button">Load saved answers<input class="hidden-input" type="file" accept="application/json,.json" id="load"></label><button type="button" id="save">Save in this browser</button><button type="button" id="restore">Restore browser copy</button><button type="button" id="print">Print / save as PDF</button><button type="button" class="danger" id="clear">Clear browser copy</button></div>
+<p class="help">I’ll use Download my answers to keep a JSON file I can reopen later with Load saved answers. Browser storage is optional, applies only to this browser and site, and may be cleared by browser settings. I won’t put passwords, tokens, or client secrets here, or commit my completed answers to the public repo.</p>
+<p id="status" role="status" aria-live="polite"></p>
+</div>
+<form id="editor" autocomplete="off">
+<article><h2>1. Reports, pages, and image names</h2><p>The four filenames below are starting entries from my playlist. I’ll change them or remove entries as needed. Each filename should be unique and end in <code>.png</code>. If one page needs two different filter views, I’ll add two entries with different filenames.</p><p class="help">I’ll paste the actual report URL and the page’s visible tab name. Internal report/page IDs can be looked up later. Filters can be plain English, such as “Dallas warehouse, current month.”</p><div id="images"></div><button type="button" id="add-image">+ Add another image</button></article>
+<article><h2>2. My daily schedule and data</h2><div class="grid">
+<label class="field">Daily export time<input type="time" data-setting="dailyTime"></label>
+<label class="field">Time zone<input data-setting="timeZone" value="America/Chicago" placeholder="America/Chicago"></label>
+<label class="field">Run days<select data-setting="runDays"><option>Every day</option><option>Weekdays</option><option>Custom — see notes</option></select></label>
+<label class="field">Custom schedule / exceptions<input data-setting="scheduleNotes" placeholder="Holidays, weekends, or other rules"></label>
+<label class="field wide">Fabric workspace name and URL<input data-setting="workspace" placeholder="Workspace where the pipeline/notebook will run"></label>
+<label class="field wide">Existing pipeline/notebook name or link<textarea data-setting="existingAutomation" placeholder="None, or the items already in use"></textarea></label>
+<label class="field wide">Upstream ingestion job and expected completion<textarea data-setting="ingestion" placeholder="Job/pipeline name, usual completion time, and how I know it succeeded"></textarea></label>
+<label class="field">Wait for successful ingestion?<select data-setting="waitForIngestion"><option>Yes</option><option>No — export on the clock</option><option>Not decided</option></select></label>
+<label class="field">Direct Lake update method<select data-setting="directLakeUpdate"><option>Unknown — confirm</option><option>Automatic updates enabled</option><option>Explicit model refresh after ingestion</option><option>Other — see notes</option></select></label>
+<label class="field">Maximum acceptable data age<input data-setting="maxDataAge" placeholder="For example, previous completed business day"></label>
+<label class="field">Latest acceptable time on the TV<input type="time" data-setting="tvDeadline"></label>
+<label class="field wide">Extra data / readiness notes<textarea data-setting="dataNotes" placeholder="Batch completion rules, late-data behavior, or dependencies"></textarea></label>
+</div></article>
+<article><h2>3. Where the images go</h2><div class="grid">
+<label class="field">Are PNGs already generated?<select data-setting="pngsExist"><option>No</option><option>Yes — details below</option><option>Unknown</option></select></label>
+<label class="field">Current generation method<input data-setting="generationMethod" placeholder="Notebook, flow, manual export, or none"></label>
+<label class="field wide">Current image location<textarea data-setting="currentStorage" placeholder="Lakehouse Files path, Blob location, OneDrive folder, or not created yet"></textarea></label>
+<label class="field">Preferred delivery method<select data-setting="delivery"><option>Undecided — confirm supported options</option><option>OneDrive direct-to-player sync</option><option>piSignage API upload and deploy</option><option>Other — see notes</option></select></label>
+<label class="field">Power Automate available?<select data-setting="powerAutomate"><option>Unknown</option><option>Yes</option><option>No</option></select></label>
+<label class="field wide">Destination folder URL/path<input data-setting="destination" placeholder="Dedicated approved folder; no public sharing link required"></label>
+<label class="field">Folder owner / support contact<input data-setting="storageOwner" placeholder="Team or approved account"></label>
+<label class="field">Daily filename policy<select data-setting="filenamePolicy"><option>Replace stable display filenames</option><option>Dated filenames — update published set</option><option>Not decided</option></select></label>
+<label class="field">Archive retention<input data-setting="retention" placeholder="For example, 30 days; or no archive"></label>
+<label class="field">Power Automate licensing / connection notes<input data-setting="flowNotes" placeholder="Known license/connection details, or unknown"></label>
+<label class="field wide">Storage / delivery notes<textarea data-setting="deliveryNotes" placeholder="Archive path, supported integration, or other requirements"></textarea></label>
+</div></article>
+<article><h2>4. My piSignage playlist and screen</h2><div class="grid">
+<label class="field">Server URL<input data-setting="serverUrl" value="https://vinsonpi.pisignage.com"></label>
+<label class="field">Installation type<select data-setting="serverType"><option>Unknown</option><option>Hosted piSignage</option><option>Self-hosted licensed server</option><option>Open-source server</option></select></label>
+<label class="field">Playlist name<input data-setting="playlist" value="PowerBI-Reports-Playlist"></label>
+<label class="field">Target group<input data-setting="group" placeholder="Group name"></label>
+<label class="field">Screen/player names<input data-setting="players" placeholder="One or more screen names"></label>
+<label class="field">Player software version<input data-setting="playerVersion" placeholder="Confirm in piSignage Screens"></label>
+<label class="field">OneDrive direct sync available?<select data-setting="syncAvailable"><option>Unknown</option><option>Yes</option><option>No</option></select></label>
+<label class="field">Microsoft 365 connection ready?<select data-setting="m365Ready"><option>Unknown</option><option>Yes</option><option>No</option></select></label>
+<label class="field">15-minute folder polling acceptable?<select data-setting="pollingAcceptable"><option>Not decided</option><option>Yes</option><option>No</option></select></label>
+<label class="field">Same image set on all screens?<select data-setting="sameScreens"><option>Yes</option><option>No — describe below</option><option>Not decided</option></select></label>
+<label class="field">Screen resolution<input data-setting="resolution" placeholder="For example, 1920 × 1080"></label>
+<label class="field">Orientation<select data-setting="orientation"><option>Landscape</option><option>Portrait</option><option>Mixed / unknown</option></select></label>
+<label class="field wide">Differences between screens / layout requirements<textarea data-setting="screenNotes" placeholder="Different reports per group, cropping restrictions, or readability needs"></textarea></label>
+</div><p class="help">Per-image durations are preferences to confirm against the delivery method. OneDrive direct sync may use a single duration for the folder asset. Image export dimensions also depend on the supported export options and report page layout.</p></article>
+<article><h2>5. Failures, privacy, and sign-off</h2><div class="grid">
+<label class="field">If an export fails<select data-setting="failurePolicy"><option>Keep last successful images and notify me</option><option>Other — see notes</option></select></label>
+<label class="field">If only some images succeed<select data-setting="partialPolicy"><option>Hold publication until all images pass validation</option><option>Publish successful images; keep old copies for failures</option><option>Not decided</option></select></label>
+<label class="field">Failure notification recipient/channel<input data-setting="notify" placeholder="Approved email or Teams destination"></label>
+<label class="field">Approver for image list and layout<input data-setting="approver" placeholder="Ken, Shaun, or another approver"></label>
+<label class="field">Timestamp on images<select data-setting="timestamp"><option>Data-as-of and export time, with time zone</option><option>Data-as-of only</option><option>Export time only</option><option>Not decided</option></select></label>
+<label class="field">Stale image threshold / response<input data-setting="stalePolicy" placeholder="For example, alert if no successful daily update by 8 AM"></label>
+<label class="field wide">Sensitive information / row-level security requirements<textarea data-setting="securityNotes" placeholder="Describe the permitted view and required export identity/roles, without credentials"></textarea></label>
+<label class="field wide">Automation identity / credential storage reference<textarea data-setting="identityNotes" placeholder="Approved identity name and secret-store reference if known. No actual secrets. Unknown is fine."></textarea></label>
+<label class="field wide">Other notes / unresolved questions<textarea data-setting="otherNotes"></textarea></label>
+</div><div class="note">My preferred design is configuration-driven: one entry per image, shared schedule/destination parameters, and validation before publishing. The exact safe-publication method still needs to be matched to the chosen piSignage delivery option.</div></article>
+</form>
+<section id="print-summary" class="print-only" aria-label="Printable answers"></section>
+<footer>Requirements worksheet · Answers can be saved as JSON or printed as a PDF. No accounts or devices are configured by filling in this form.</footer>
+</main>
+<script>
+'use strict';
+const STORAGE_KEY='warehouse-image-requirements-v1';
+const TYPE='warehouse-report-image-requirements';
+const imageFields=[
+ ['enabled','Include this image','select',['Yes','No']],
+ ['order','Playlist order','number'],
+ ['reportUrl','Report URL','text'],
+ ['pageName','Visible report page name','text'],
+ ['imageName','Output filename (.png)','text'],
+ ['duration','Seconds on TV (preference)','number'],
+ ['filters','Warehouse / dates / filters / report bookmark','textarea'],
+ ['notes','Page-specific notes or permitted data view','textarea']
+];
+const container=document.getElementById('images');
+let nextId=0;
+function status(message){document.getElementById('status').textContent=message;}
+function addImage(values={}){
+ const row=document.createElement('section');row.className='image-row';row.dataset.image='';
+ const id=++nextId;
+ const head=document.createElement('div');head.className='row-head';
+ const heading=document.createElement('h3');heading.textContent='Image entry';head.append(heading);
+ const remove=document.createElement('button');remove.type='button';remove.className='danger';remove.textContent='Remove entry';
+ remove.addEventListener('click',()=>{if(confirm('Remove this image entry?')){row.remove();renumber();status('Image entry removed. I can save or download the updated form.');}});head.append(remove);row.append(head);
+ const grid=document.createElement('div');grid.className='grid';
+ for(const [key,labelText,type,options] of imageFields){
+  const label=document.createElement('label');label.className='field'+(['filters','notes','reportUrl'].includes(key)?' wide':'');label.append(document.createTextNode(labelText));
+  const control=document.createElement(type==='textarea'?'textarea':type==='select'?'select':'input');
+  if(control.tagName==='INPUT'){control.type=type;if(type==='number'){control.min=key==='duration'?'1':'0';control.step='1';}}
+  if(options)for(const text of options){const option=document.createElement('option');option.value=text;option.textContent=text;control.append(option);}
+  control.dataset.imageField=key;control.name='image_'+id+'_'+key;
+  control.value=values[key]??(key==='enabled'?'Yes':key==='order'?container.children.length+1:key==='duration'?'10':'');
+  if(key==='imageName')control.placeholder='warehouse-summary.png';
+  label.append(control);grid.append(label);
+ }
+ row.append(grid);container.append(row);renumber();return row;
+}
+function renumber(){Array.from(container.children).forEach((row,index)=>{row.querySelector('h3').textContent='Image '+(index+1);row.querySelector('button').setAttribute('aria-label','Remove image entry '+(index+1));});}
+function collect(){
+ const settings={};document.querySelectorAll('[data-setting]').forEach(el=>{settings[el.dataset.setting]=el.value;});
+ const images=Array.from(container.children,row=>{const image={};row.querySelectorAll('[data-image-field]').forEach(el=>{image[el.dataset.imageField]=el.value;});return image;});
+ return {documentType:TYPE,schemaVersion:1,savedAt:new Date().toISOString(),settings,images};
+}
+function validate(data){
+ if(!data||data.documentType!==TYPE||data.schemaVersion!==1||!data.settings||typeof data.settings!=='object'||Array.isArray(data.settings)||!Array.isArray(data.images)||data.images.length>200)throw new Error('This is not a supported requirements file (maximum 200 images).');
+ for(const object of [data.settings,...data.images]){if(!object||typeof object!=='object'||Array.isArray(object))throw new Error('Invalid answer format.');for(const value of Object.values(object)){if(typeof value!=='string'&&typeof value!=='number'&&typeof value!=='boolean')throw new Error('Answers must be text, numbers, or yes/no values.');if(String(value).length>50000)throw new Error('An answer is too long.');}}
+ return data;
+}
+function applyAnswers(raw){const data=validate(raw);document.querySelectorAll('[data-setting]').forEach(el=>{if(Object.hasOwn(data.settings,el.dataset.setting))el.value=String(data.settings[el.dataset.setting]);});container.replaceChildren();data.images.forEach(addImage);}
+document.getElementById('add-image').addEventListener('click',()=>{const row=addImage();row.querySelector('input').focus();status('Added another image entry.');});
+document.getElementById('save').addEventListener('click',()=>{try{localStorage.setItem(STORAGE_KEY,JSON.stringify(collect()));status('Saved in this browser. Later edits need another save. A downloaded file is a separate backup.');}catch{status('Browser storage is unavailable. I can use Download my answers instead.');}});
+document.getElementById('restore').addEventListener('click',()=>{try{const saved=localStorage.getItem(STORAGE_KEY);if(!saved){status('No browser copy found. I can load a downloaded JSON file instead.');return;}if(confirm('Replace the current form with the browser copy?')){applyAnswers(JSON.parse(saved));status('Browser copy restored.');}}catch(error){status('Could not restore: '+error.message);}});
+document.getElementById('clear').addEventListener('click',()=>{if(confirm('Delete the saved browser copy? The answers currently on screen will stay.')){try{localStorage.removeItem(STORAGE_KEY);status('Saved browser copy deleted. Current form and downloaded files are unchanged.');}catch{status('Browser storage is unavailable.');}}});
+document.getElementById('download').addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(collect(),null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='warehouse-image-requirements.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Download requested. I can share that JSON file through an approved private channel.');});
+document.getElementById('load').addEventListener('change',async event=>{const file=event.target.files[0];if(!file)return;try{if(file.size>4000000)throw new Error('File is too large.');const data=validate(JSON.parse(await file.text()));if(confirm('Replace the current form with this file?')){applyAnswers(data);status('Answers loaded. Loading does not save a browser copy automatically.');}}catch(error){status('Could not load: '+error.message);}finally{event.target.value='';}});
+function addPrintFields(parent,entries){const dl=document.createElement('dl');for(const [key,value] of entries){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=key;dd.textContent=String(value).trim()||'Not provided';dl.append(dt,dd);}parent.append(dl);}
+function preparePrint(){const target=document.getElementById('print-summary');target.replaceChildren();for(const article of document.querySelectorAll('#editor > article')){if(article.querySelector('#images'))continue;const block=document.createElement('section');block.className='print-block';const h=document.createElement('h2');h.textContent=article.querySelector('h2').textContent;block.append(h);const entries=Array.from(article.querySelectorAll('[data-setting]'),el=>[el.closest('label').firstChild.textContent.trim(),el.value]);addPrintFields(block,entries);target.append(block);}const title=document.createElement('h2');title.textContent='Report pages and images';target.prepend(title);const anchor=target.children[1];Array.from(container.children).forEach((row,index)=>{const block=document.createElement('section');block.className='print-block';const h=document.createElement('h3');h.textContent='Image '+(index+1);block.append(h);addPrintFields(block,Array.from(row.querySelectorAll('[data-image-field]'),el=>[el.closest('label').firstChild.textContent.trim(),el.value]));target.insertBefore(block,anchor);});}
+document.getElementById('print').addEventListener('click',()=>{preparePrint();window.print();});window.addEventListener('beforeprint',preparePrint);
+document.getElementById('editor').addEventListener('submit',event=>event.preventDefault());
+['warehouse-kpi-1.png','warehouse-daily-snapshot.png','otd-dist.png','otd-new-assembly.png'].forEach(imageName=>addImage({imageName}));
+status('Ready to fill in. Nothing is saved automatically.');
+</script>
+</body>
+</html>
