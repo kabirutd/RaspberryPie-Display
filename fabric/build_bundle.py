@@ -104,7 +104,9 @@ def notebook(parameters):
 
 def pipeline(parameters, notebook_workspace_id="__NOTEBOOK_WORKSPACE_ID__", notebook_id="__NOTEBOOK_ID__"):
     params = {key: {"type": "String", "defaultValue": value} for key, value in parameters.items()}
-    activity_params = {key: {"value": {"value": f"@pipeline().parameters.{key}", "type": "Expression"},
+    # Fabric can interpret JSON-looking string values (for example "{}") as objects.
+    # Explicit conversion keeps the notebook's parameter contract as strings.
+    activity_params = {key: {"value": {"value": f"@string(pipeline().parameters.{key})", "type": "Expression"},
                              "type": "string"} for key in parameters}
     activity_params["pipeline_run_id"] = {"value": {"value": "@pipeline().RunId", "type": "Expression"}, "type": "string"}
     return {"properties": {

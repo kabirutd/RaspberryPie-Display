@@ -97,91 +97,91 @@
           "parameters": {
             "environment": {
               "value": {
-                "value": "@pipeline().parameters.environment",
+                "value": "@string(pipeline().parameters.environment)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "mode": {
               "value": {
-                "value": "@pipeline().parameters.mode",
+                "value": "@string(pipeline().parameters.mode)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "config_workspace_id": {
               "value": {
-                "value": "@pipeline().parameters.config_workspace_id",
+                "value": "@string(pipeline().parameters.config_workspace_id)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "config_lakehouse_id": {
               "value": {
-                "value": "@pipeline().parameters.config_lakehouse_id",
+                "value": "@string(pipeline().parameters.config_lakehouse_id)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "config_files_path": {
               "value": {
-                "value": "@pipeline().parameters.config_files_path",
+                "value": "@string(pipeline().parameters.config_files_path)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "output_workspace_id": {
               "value": {
-                "value": "@pipeline().parameters.output_workspace_id",
+                "value": "@string(pipeline().parameters.output_workspace_id)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "output_lakehouse_id": {
               "value": {
-                "value": "@pipeline().parameters.output_lakehouse_id",
+                "value": "@string(pipeline().parameters.output_lakehouse_id)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "output_files_path": {
               "value": {
-                "value": "@pipeline().parameters.output_files_path",
+                "value": "@string(pipeline().parameters.output_files_path)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "source_workspace_override": {
               "value": {
-                "value": "@pipeline().parameters.source_workspace_override",
+                "value": "@string(pipeline().parameters.source_workspace_override)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "report_overrides_json": {
               "value": {
-                "value": "@pipeline().parameters.report_overrides_json",
+                "value": "@string(pipeline().parameters.report_overrides_json)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "upstream_ready": {
               "value": {
-                "value": "@pipeline().parameters.upstream_ready",
+                "value": "@string(pipeline().parameters.upstream_ready)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "export_timeout_seconds": {
               "value": {
-                "value": "@pipeline().parameters.export_timeout_seconds",
+                "value": "@string(pipeline().parameters.export_timeout_seconds)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "poll_seconds": {
               "value": {
-                "value": "@pipeline().parameters.poll_seconds",
+                "value": "@string(pipeline().parameters.poll_seconds)",
                 "type": "Expression"
               },
               "type": "string"
@@ -195,35 +195,35 @@
             },
             "auth_mode": {
               "value": {
-                "value": "@pipeline().parameters.auth_mode",
+                "value": "@string(pipeline().parameters.auth_mode)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "tenant_id": {
               "value": {
-                "value": "@pipeline().parameters.tenant_id",
+                "value": "@string(pipeline().parameters.tenant_id)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "client_id": {
               "value": {
-                "value": "@pipeline().parameters.client_id",
+                "value": "@string(pipeline().parameters.client_id)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "key_vault_url": {
               "value": {
-                "value": "@pipeline().parameters.key_vault_url",
+                "value": "@string(pipeline().parameters.key_vault_url)",
                 "type": "Expression"
               },
               "type": "string"
             },
             "client_secret_name": {
               "value": {
-                "value": "@pipeline().parameters.client_secret_name",
+                "value": "@string(pipeline().parameters.client_secret_name)",
                 "type": "Expression"
               },
               "type": "string"
