@@ -1,0 +1,5 @@
+# Fabric environment dependencies. The export notebook uses requests and Pillow.
+requests
+Pillow
+# Only needed when auth_mode=service_principal:
+msal

@@ -1,0 +1,6 @@
+# Completed requirements, workspace-specific configuration, and rendered artifacts.
+local/
+*.private.json
+__pycache__/
+*.pyc
+.pytest_cache/

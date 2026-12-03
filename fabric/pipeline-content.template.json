@@ -1,0 +1,237 @@
+{
+  "properties": {
+    "description": "Validate or export configured report pages to OneLake; no piSignage delivery yet.",
+    "parameters": {
+      "environment": {
+        "type": "String",
+        "defaultValue": "test"
+      },
+      "mode": {
+        "type": "String",
+        "defaultValue": "validate"
+      },
+      "config_workspace_id": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "config_lakehouse_id": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "config_files_path": {
+        "type": "String",
+        "defaultValue": "Files/TV-Display/config/reports.test.json"
+      },
+      "output_workspace_id": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "output_lakehouse_id": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "output_files_path": {
+        "type": "String",
+        "defaultValue": "Files/TV-Display"
+      },
+      "source_workspace_override": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "report_overrides_json": {
+        "type": "String",
+        "defaultValue": "{}"
+      },
+      "upstream_ready": {
+        "type": "String",
+        "defaultValue": "false"
+      },
+      "export_timeout_seconds": {
+        "type": "String",
+        "defaultValue": "1200"
+      },
+      "poll_seconds": {
+        "type": "String",
+        "defaultValue": "10"
+      },
+      "pipeline_run_id": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "auth_mode": {
+        "type": "String",
+        "defaultValue": "notebook"
+      },
+      "tenant_id": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "client_id": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "key_vault_url": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "client_secret_name": {
+        "type": "String",
+        "defaultValue": ""
+      }
+    },
+    "activities": [
+      {
+        "name": "Export_Report_Images_To_OneLake",
+        "type": "TridentNotebook",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.03:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 60,
+          "secureInput": true,
+          "secureOutput": true
+        },
+        "typeProperties": {
+          "notebookId": "__NOTEBOOK_ID__",
+          "workspaceId": "__NOTEBOOK_WORKSPACE_ID__",
+          "parameters": {
+            "environment": {
+              "value": {
+                "value": "@pipeline().parameters.environment",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "mode": {
+              "value": {
+                "value": "@pipeline().parameters.mode",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "config_workspace_id": {
+              "value": {
+                "value": "@pipeline().parameters.config_workspace_id",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "config_lakehouse_id": {
+              "value": {
+                "value": "@pipeline().parameters.config_lakehouse_id",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "config_files_path": {
+              "value": {
+                "value": "@pipeline().parameters.config_files_path",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "output_workspace_id": {
+              "value": {
+                "value": "@pipeline().parameters.output_workspace_id",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "output_lakehouse_id": {
+              "value": {
+                "value": "@pipeline().parameters.output_lakehouse_id",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "output_files_path": {
+              "value": {
+                "value": "@pipeline().parameters.output_files_path",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "source_workspace_override": {
+              "value": {
+                "value": "@pipeline().parameters.source_workspace_override",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "report_overrides_json": {
+              "value": {
+                "value": "@pipeline().parameters.report_overrides_json",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "upstream_ready": {
+              "value": {
+                "value": "@pipeline().parameters.upstream_ready",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "export_timeout_seconds": {
+              "value": {
+                "value": "@pipeline().parameters.export_timeout_seconds",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "poll_seconds": {
+              "value": {
+                "value": "@pipeline().parameters.poll_seconds",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "pipeline_run_id": {
+              "value": {
+                "value": "@pipeline().RunId",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "auth_mode": {
+              "value": {
+                "value": "@pipeline().parameters.auth_mode",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "tenant_id": {
+              "value": {
+                "value": "@pipeline().parameters.tenant_id",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "client_id": {
+              "value": {
+                "value": "@pipeline().parameters.client_id",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "key_vault_url": {
+              "value": {
+                "value": "@pipeline().parameters.key_vault_url",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "client_secret_name": {
+              "value": {
+                "value": "@pipeline().parameters.client_secret_name",
+                "type": "Expression"
+              },
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "concurrency": 1
+  }
+}
