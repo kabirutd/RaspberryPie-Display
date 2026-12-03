@@ -5,22 +5,23 @@
 <header><div class="eyebrow">Setup and handoff</div><h1>My request to IT</h1><p>What I need IT to set up, and what I’ll take over.</p><nav aria-label="Documentation"><a href="index.html">Overview</a><a href="it-handoff.html" aria-current="page">IT setup request</a><a href="full-setup.html">Full setup guide</a><a href="my-part.html">My part after setup</a></nav></header>
 <main>
 <article id="onedrive-email">
-<h2>Email to IT: OneDrive folder and automated access</h2>
-<p>The Pi is already set up to play the dynamic playlist and has been tested. The Fabric export saves PNGs in OneLake. The remaining work is the daily transfer to OneDrive and verification that the playlist picks up changes from that folder.</p>
+<h2>Email to IT: Power Automate access for daily images</h2>
+<p>The Pi and dynamic playlist have been tested. I’ll use Power Automate connections for the proposed OneLake-to-OneDrive transfer. Once IT provides the folder, account, access, and Premium coverage, I’ll test one PNG before building and enabling the daily flow. The transfer has not been configured yet.</p>
 <blockquote>
-<p><strong>Subject: OneDrive folder and access for rotating Power BI dashboards</strong></p>
+<p><strong>Subject: OneDrive folder and Power Automate access for Power BI images</strong></p>
 <p>Hi IT Team,</p>
 <p>The Raspberry Pi is already set up to play the dynamic playlist, and I’ve tested it successfully. I now need a designated Vinson OneDrive folder for images from the Power BI dashboards and report pages we want to rotate on the displays.</p>
-<p>I’ll handle the Fabric export and build the daily transfer to OneDrive after the 6:15 AM Central export completes successfully. We’re starting with six images and will add more dashboards and report pages as needed.</p>
+<p>The Fabric export already runs daily at 6:15 AM Central. I’d like to use Power Automate to copy each successful image set from OneLake into OneDrive using signed-in connections. We’re starting with six images and will add more dashboards and report pages as needed.</p>
 <p>Could you please provide:</p>
 <ul>
-<li>The destination folder link and the account that owns it.</li>
-<li>An approved automation identity with permission to create and replace files in that folder, so Fabric can upload them without someone signing in each morning.</li>
-<li>The authentication setup details. If we use an Entra application, I’ll need the tenant ID, application/client ID, and the approved credential method. Please keep any secrets in Key Vault and provide the vault URL and secret reference, along with access for the Fabric execution identity to retrieve them.</li>
+<li>The designated Vinson OneDrive folder link and its owning account. The OneDrive for Business connection needs to use that account; a folder shared with another account is not enough for this connector.</li>
+<li>An approved account for the Power Automate flow and connections, with permission to read the exported files in the Fabric Lakehouse and create or replace images in the destination OneDrive folder.</li>
+<li>Confirmation of Power Automate Premium licensing coverage for the flow. The proposed OneLake read step uses the Premium HTTP with Microsoft Entra ID connector; the OneDrive for Business connector is Standard.</li>
+<li>Approval to use these connectors in the chosen Power Automate environment, any required administrator consent for OneLake access, and help establishing the signed-in connections. Please also confirm who will maintain the flow and reconnect the accounts if sign-in policies require it.</li>
 <li>Confirmation that the dynamic playlist is connected to this folder and can pick up both replaced files and newly added images automatically.</li>
 <li>An agreed approach for images removed from the report list, and a contact for transfer failure notifications.</li>
 </ul>
-<p>I plan to keep the same filenames and replace the images each day. Once the folder and access are ready, I’ll test the transfer and confirm that the updated images appear in the playlist without a manual upload or deployment.</p>
+<p>Once those items are ready, I’ll first test reading one PNG from OneLake and copying it to OneDrive. If that works, I’ll build and test the daily flow using the completed export manifest, keeping the same filenames and replacing the images each day. I’ll then confirm playlist pickup before enabling the flow. This approach is intended to avoid a custom Entra app and Key Vault; the one-image test will confirm it works with our tenant settings.</p>
 <p>Thanks,<br>Kabir</p>
 </blockquote>
 </article>
