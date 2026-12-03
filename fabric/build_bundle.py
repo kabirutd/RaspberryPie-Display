@@ -165,7 +165,7 @@ def main():
         "timeZone": original.get("settings", {}).get("timeZone", ""),
         "runDays": original.get("settings", {}).get("runDays", ""),
         "enabled": False,
-        "note": "Create/enable the Fabric schedule only after validation and ingestion dependency are confirmed",
+        "note": "Enable the Fabric schedule after page validation and a successful pipeline export test",
     })
     summary = {
         "environment": args.environment, "imageCount": len(images),
