@@ -6,22 +6,24 @@
 <main>
 <article id="onedrive-email">
 <h2>Email to IT: Power Automate access for daily images</h2>
-<p>The Pi and dynamic playlist have been tested. I’ll use Power Automate connections for the proposed OneLake-to-OneDrive transfer. Once IT provides the folder, account, access, and Premium coverage, I’ll test one PNG before building and enabling the daily flow. The transfer has not been configured yet.</p>
+<p>The Pi and dynamic playlist have been tested. My manual one-PNG test flow is saved and ready, with valid OneLake and OneDrive connections and a test folder in my own Vinson work OneDrive. Power Automate blocked the run because I need Premium assigned to my work account. No PNG has copied yet, and file access through the flow remains unverified.</p>
 <blockquote>
-<p><strong>Subject: OneDrive folder and Power Automate access for Power BI images</strong></p>
+<p><strong>Subject: Power Automate Premium needed for Power BI image transfer test</strong></p>
 <p>Hi IT Team,</p>
 <p>The Raspberry Pi is already set up to play the dynamic playlist, and I’ve tested it successfully. I now need a designated Vinson OneDrive folder for images from the Power BI dashboards and report pages we want to rotate on the displays.</p>
 <p>The Fabric export already runs daily at 6:15 AM Central. I’d like to use Power Automate to copy each successful image set from OneLake into OneDrive using signed-in connections. We’re starting with six images and will add more dashboards and report pages as needed.</p>
+<p>I’ve prepared a manual test flow called <strong>TEST - OneLake PNG to my OneDrive</strong> and a <strong>PowerBI-Images-Test</strong> folder in my own Vinson work OneDrive. Both connections show as valid, but Power Automate blocked execution because my account needs a Premium license. No PNG has copied yet.</p>
 <p>Could you please provide:</p>
 <ul>
+<li>Power Automate Premium assigned to my work account so I can run the one-image test. It uses the Premium HTTP with Microsoft Entra ID (preauthorized) connector to read OneLake; the OneDrive for Business connector is Standard.</li>
 <li>The designated Vinson OneDrive folder link and its owning account. The OneDrive for Business connection needs to use that account; a folder shared with another account is not enough for this connector.</li>
 <li>An approved account for the Power Automate flow and connections, with permission to read the exported files in the Fabric Lakehouse and create or replace images in the destination OneDrive folder.</li>
-<li>Confirmation of Power Automate Premium licensing coverage for the flow. The proposed OneLake read step uses the Premium HTTP with Microsoft Entra ID connector; the OneDrive for Business connector is Standard.</li>
+<li>Confirmation of ongoing Premium licensing coverage for the account that will own and run the daily flow.</li>
 <li>Approval to use these connectors in the chosen Power Automate environment, any required administrator consent for OneLake access, and help establishing the signed-in connections. Please also confirm who will maintain the flow and reconnect the accounts if sign-in policies require it.</li>
 <li>Confirmation that the dynamic playlist is connected to this folder and can pick up both replaced files and newly added images automatically.</li>
 <li>An agreed approach for images removed from the report list, and a contact for transfer failure notifications.</li>
 </ul>
-<p>Once those items are ready, I’ll first test reading one PNG from OneLake and copying it to OneDrive. If that works, I’ll build and test the daily flow using the completed export manifest, keeping the same filenames and replacing the images each day. I’ll then confirm playlist pickup before enabling the flow. This approach is intended to avoid a custom Entra app and Key Vault; the one-image test will confirm it works with our tenant settings.</p>
+<p>Once Premium is assigned, I’ll run the prepared test against my own work OneDrive while the designated folder is being arranged. If the PNG copies and opens correctly, I’ll build and test the daily flow using the completed export manifest, keeping the same filenames and replacing the images each day. I’ll switch to the designated folder and confirm playlist pickup before enabling daily delivery. The test uses Power Automate connections; no custom Entra app or Key Vault was needed to establish them.</p>
 <p>Thanks,<br>Kabir</p>
 </blockquote>
 </article>
