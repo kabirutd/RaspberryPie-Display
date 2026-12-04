@@ -13,10 +13,12 @@
 <p>Hi IT Team,</p>
 <p>I’ve set up the Fabric credential connection and verified all six Power BI PNGs in OneLake. The piSignage API login from Fabric is blocked with “Unknown location, OTP needed.” No images have been uploaded through the API and no playlist changes have been made.</p>
 <p>Could you confirm that <strong>vpcapi.italerts@vinsonprocess.com</strong> is linked to <strong>vpcapi</strong> and set up approved forwarding of <strong>only piSignage verification/OTP emails</strong> from that mailbox to my Vinson work email? I test from home after hours, when IT may not be available, and need to receive fresh codes promptly. Please keep unrelated alerts out of the forwarding rule and confirm any remote-access requirements.</p>
-<p>I understand you’re planning to review MFA tomorrow. piSignage’s documentation says new-location logins can still require an emailed OTP even when MFA is disabled, so that change alone may not resolve the Fabric login issue.</p>
-<p>Could you also ask piSignage: <strong>What authentication method do you support for unattended daily Fabric jobs if their outbound sign-in location changes? After the initial verification, could later scheduled runs require another OTP, and what supported setup avoids needing someone to enter a code for those runs?</strong></p>
-<p>If we can’t receive the current code, please ask piSignage support to help resolve verification.</p>
-<p>Once that’s resolved, I’ll resume the read-only dev test for VinsonPi02.</p>
+<p>I understand you’re planning to review MFA on December 4. piSignage’s documentation says new-location logins can still require an emailed OTP even when MFA is disabled, so that change alone may not resolve the Fabric login issue.</p>
+<p>The API documentation states a four-hour token lifetime, so keeping one token won’t cover daily runs. I haven’t found a documented permanent API key or app-only login for PNG uploads. OTP forwarding would help with manual tests, but unattended delivery still needs confirmation.</p>
+<p>Could you send this question to piSignage support?</p>
+<p><strong>We run scheduled Microsoft Fabric notebooks using the limited vpcapi account to upload PNGs and update a playlist. What supported authentication method allows unattended runs when the outbound location changes? Do you offer automation credentials, an approved trusted-location configuration, or another noninteractive method? Could later runs require another OTP? Please confirm token expiry and renewal behavior too.</strong></p>
+<p>The codes supplied for our Fabric test returned “Invalid OTP.” Please also ask support to help resolve that verification issue.</p>
+<p>Once that’s resolved, I’ll resume the read-only dev test for VinsonPi02. The <a href="https://kabirutd.github.io/RaspberryPie-Display/pisignage-api-setup.html#authentication-findings">findings and official references</a> are in the docs.</p>
 <p><a href="https://kabirutd.github.io/RaspberryPie-Display/pisignage-api-setup.html#otp-status">API test status and verification notes</a></p>
 <p>Thanks,<br>Kabir</p>
 </blockquote>
