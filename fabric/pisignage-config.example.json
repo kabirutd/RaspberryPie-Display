@@ -1,0 +1,22 @@
+{
+  "environment": "test",
+  "base_url": "https://ACCOUNT.pisignage.com/api",
+  "username": "YOUR_LIMITED_API_USER",
+  "group_name": "YOUR_PI02_GROUP",
+  "group_id": "REPLACE_WITH_VERIFIED_GROUP_ID",
+  "playlist_name": "YOUR_PI02_PLAYLIST",
+  "player_name": "VinsonPi02",
+  "player_id": "REPLACE_WITH_VERIFIED_PLAYER_ID",
+  "asset_prefix": "fabric-tv-",
+  "default_duration": 10,
+  "categories": ["PowerBI-Reports"],
+  "acknowledged_shared_group_ids": [],
+  "initial_asset_map": {
+    "Warehouse-kpi.png": "Warehouse-kpi.png",
+    "warehouse-daily-snapshot.png": "warehouse-daily-snapshot.png",
+    "otd-dist-products.png": "otd-dist-products.png",
+    "otd-new-assembly.png": "otd-new-assembly.png",
+    "otd-fc-service.png": "otd-fc-service.png",
+    "otd-eps.png": "otd-eps.png"
+  }
+}
