@@ -465,7 +465,10 @@ class ProductionMigration:
             if not schedule['enabled']: continue
             if schedule['id'] not in before or schedule['configuration']!=before[schedule['id']]['configuration']:
                 raise RuntimeError('Dev schedule changed since capture; inspect before disabling')
-            self.api.request('PATCH',base+'/'+schedule['id'],{'enabled':False})
+            payload={'enabled':False,'configuration':schedule['configuration']}
+            if 'executionData' in schedule:
+                payload['executionData']=schedule['executionData']
+            self.api.request('PATCH',base+'/'+schedule['id'],payload)
         readback=self.api.request('GET',base).json()
         if any(s['enabled'] for s in readback['value']):
             raise RuntimeError('Dev schedule is still enabled')

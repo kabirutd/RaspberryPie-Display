@@ -37,6 +37,29 @@ class Files:
 
 
 class ProductionMigrationTests(unittest.TestCase):
+    def test_dev_schedule_handoff_preserves_required_configuration_and_execution_data(self):
+        migration=ProductionMigration.__new__(ProductionMigration)
+        original={'id':'dev-schedule','enabled':True,'configuration':{'type':'Daily','times':['07:00']},
+                  'executionData':{'parameters':{'environment':'test'}}}
+        state=copy.deepcopy(original)
+        calls=[]
+        def request(method,url,payload=None):
+            if method=='PATCH':
+                self.assertEqual(payload,{'enabled':False,'configuration':original['configuration'],
+                                          'executionData':original['executionData']})
+                calls.append(payload)
+                state.update(payload)
+            return SimpleNamespace(json=lambda:{'value':[copy.deepcopy(state)]})
+        migration.api=SimpleNamespace(request=request)
+        migration.dev='dev'
+        migration.settings={'sourcePipeline':'pipeline'}
+        migration.record={'phase':'ProductionExportScheduled','sourceScheduleBefore':{'value':[original]}}
+        migration.save=lambda:None
+        migration.disable_dev_export_schedule()
+        self.assertEqual(len(calls),1)
+        self.assertTrue(migration.record['devExportScheduleDisabled'])
+        self.assertFalse(migration.record['devScheduleReadback']['value'][0]['enabled'])
+
     def publication_fixture(self,corrupt=False):
         migration=ProductionMigration.__new__(ProductionMigration)
         migration.root='abfss://test/Files/TV-Display'
