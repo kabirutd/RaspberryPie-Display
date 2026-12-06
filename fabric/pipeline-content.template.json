@@ -77,6 +77,22 @@
       "client_secret_name": {
         "type": "String",
         "defaultValue": ""
+      },
+      "freshness_required": {
+        "type": "String",
+        "defaultValue": "true"
+      },
+      "freshness_timezone": {
+        "type": "String",
+        "defaultValue": "America/Chicago"
+      },
+      "freshness_wait_seconds": {
+        "type": "String",
+        "defaultValue": "600"
+      },
+      "freshness_poll_seconds": {
+        "type": "String",
+        "defaultValue": "30"
       }
     },
     "activities": [
@@ -224,6 +240,34 @@
             "client_secret_name": {
               "value": {
                 "value": "@string(pipeline().parameters.client_secret_name)",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "freshness_required": {
+              "value": {
+                "value": "@string(pipeline().parameters.freshness_required)",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "freshness_timezone": {
+              "value": {
+                "value": "@string(pipeline().parameters.freshness_timezone)",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "freshness_wait_seconds": {
+              "value": {
+                "value": "@string(pipeline().parameters.freshness_wait_seconds)",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "freshness_poll_seconds": {
+              "value": {
+                "value": "@string(pipeline().parameters.freshness_poll_seconds)",
                 "type": "Expression"
               },
               "type": "string"

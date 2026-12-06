@@ -24,6 +24,8 @@ DEFAULTS = {
     "export_timeout_seconds": "1200", "poll_seconds": "10", "pipeline_run_id": "",
     "auth_mode": "notebook", "tenant_id": "", "client_id": "",
     "key_vault_url": "", "client_secret_name": "",
+    "freshness_required": "true", "freshness_timezone": "America/Chicago",
+    "freshness_wait_seconds": "600", "freshness_poll_seconds": "30",
 }
 
 RUNTIME = '''import json
@@ -65,6 +67,8 @@ result = run_exports(
     source_workspace_override=source_workspace_override, report_overrides=overrides,
     timeout_seconds=export_timeout_seconds, poll_seconds=poll_seconds,
     pipeline_run_id=pipeline_run_id,
+    freshness_required=freshness_required, freshness_timezone=freshness_timezone,
+    freshness_wait_seconds=freshness_wait_seconds, freshness_poll_seconds=freshness_poll_seconds,
 )
 print(json.dumps(result, indent=2))
 notebookutils.notebook.exit(json.dumps(result))

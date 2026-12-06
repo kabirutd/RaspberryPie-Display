@@ -16,6 +16,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, quote, unquote, urlsplit
+from zoneinfo import ZoneInfo
 
 API_ROOT = "https://api.powerbi.com/v1.0/myorg"
 MAX_IMAGE_BYTES = 50 * 1024 * 1024
@@ -239,6 +240,23 @@ class PowerBIClient:
     def pages(self, workspace, report):
         return self.request("GET", f"/groups/{workspace}/reports/{report}/pages").json()["value"]
 
+    def report(self, workspace, report):
+        return self.request("GET", f"/groups/{guid(workspace)}/reports/{guid(report)}").json()
+
+    def watermark(self, workspace, dataset, query, column="DataAsOf"):
+        result = self.request("POST", f"/groups/{guid(workspace)}/datasets/{guid(dataset)}/executeQueries",
+            {"queries": [{"query": query}], "serializerSettings": {"includeNulls": True}}).json()
+        results = result.get("results", [])
+        if result.get("error") or len(results) != 1 or results[0].get("error"):
+            raise ExportError("Freshness query failed; no PNG export attempted")
+        tables = results[0].get("tables", [])
+        if len(tables) != 1 or tables[0].get("error") or len(tables[0].get("rows", [])) != 1:
+            raise ExportError("Freshness query must return exactly one table and one row")
+        row = tables[0]["rows"][0]
+        if set(row) != {"[" + column + "]"}:
+            raise ExportError("Freshness query must return only the configured watermark column")
+        return row["[" + column + "]"]
+
     def export(self, row, timeout_seconds=1200, poll_seconds=10):
         base = f"/groups/{row['workspaceId']}/reports/{row['reportId']}"
         response = self.request("POST", base + "/ExportTo", export_payload(row))
@@ -327,8 +345,82 @@ class OneLakeStore:
             raise ExportError("OneLake image size verification failed")
 
 
+def check_freshness(rows, config, client, *, time_zone="America/Chicago", wait_seconds=0,
+                    poll_seconds=30, now=None, sleep=time.sleep, clock=time.monotonic):
+    """Read the bound models' data watermarks, never the refresh or export clock."""
+    zone = ZoneInfo(time_zone)
+    if time_zone != "America/Chicago":
+        raise ValueError("This display requires America/Chicago business dates")
+    wait_seconds, poll_seconds = int(wait_seconds), int(poll_seconds)
+    if not 0 <= wait_seconds <= 3600 or not 1 <= poll_seconds <= 300:
+        raise ValueError("Invalid freshness wait/poll settings")
+    rules = config.get("freshnessChecks")
+    if not isinstance(rules, list) or not rules:
+        raise ExportError("Required freshnessChecks configuration is missing; export blocked")
+    expected = {(r["workspaceId"], r["reportId"]) for r in rows}
+    selected = []
+    for workspace, report in sorted(expected):
+        matches = [r for r in rules if r.get("reportWorkspaceId") == workspace and r.get("reportId") == report]
+        if len(matches) != 1:
+            raise ExportError("Each exported report needs exactly one freshness check")
+        rule = matches[0]
+        bound = client.report(workspace, report)
+        if bound.get("datasetId") != guid(rule["datasetId"]):
+            raise ExportError("Report model binding differs from the reviewed freshness configuration")
+        model_workspace = guid(rule["datasetWorkspaceId"])
+        if bound.get("datasetWorkspaceId") and bound["datasetWorkspaceId"] != model_workspace:
+            raise ExportError("Report model workspace differs from the freshness configuration")
+        query = rule.get("query", "")
+        if not isinstance(query, str) or not query.lstrip().upper().startswith("EVALUATE "):
+            raise ValueError("Supply a reviewed EVALUATE query returning one data watermark")
+        kind = rule.get("valueKind", "timestamp")
+        if kind not in {"timestamp", "business_date"}:
+            raise ValueError("Watermark valueKind must be timestamp or business_date")
+        source_zone = ZoneInfo(rule.get("sourceTimeZone", "UTC"))
+        selected.append((rule, model_workspace, source_zone, kind))
+    started = clock()
+    while True:
+        instant = now() if now else datetime.now(timezone.utc)
+        if instant.tzinfo is None:
+            raise ValueError("Freshness clock must include a timezone")
+        today = instant.astimezone(zone).date()
+        evidence, stale = [], []
+        for rule, workspace, source_zone, kind in selected:
+            value = client.watermark(workspace, rule["datasetId"], rule["query"], rule.get("column", "DataAsOf"))
+            if not isinstance(value, str) or not value.strip():
+                raise ExportError("Data watermark is blank or malformed; export blocked")
+            try:
+                stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                if kind == "business_date":
+                    data_date = stamp.date()
+                    data_as_of = data_date.isoformat()
+                else:
+                    stamp = stamp.replace(tzinfo=source_zone) if stamp.tzinfo is None else stamp
+                    if stamp > instant:
+                        raise ExportError("Data watermark is future dated; export blocked")
+                    data_date = stamp.astimezone(zone).date()
+                    data_as_of = stamp.astimezone(zone).isoformat()
+            except ValueError:
+                raise ExportError("Data watermark is not an ISO date/timestamp") from None
+            entry = {"reportId": rule["reportId"], "datasetId": rule["datasetId"],
+                     "dataAsOfCentral": data_as_of, "dataDateCentral": data_date.isoformat(),
+                     "expectedDateCentral": today.isoformat(), "timeZone": time_zone,
+                     "checkedAtUtc": instant.isoformat(), "passed": data_date == today}
+            evidence.append(entry)
+            if not entry["passed"]:
+                stale.append(entry)
+        if not stale:
+            return evidence
+        if clock() - started >= wait_seconds:
+            raise ExportError("Freshness check blocked export: expected " + today.isoformat() +
+                              " in America/Chicago; model data dates: " +
+                              ", ".join(x["dataDateCentral"] for x in stale))
+        sleep(min(poll_seconds, max(0, wait_seconds - (clock() - started))))
+
+
 def publish_batch(rows, client, store, environment="test", timeout_seconds=1200,
-                  poll_seconds=10, pipeline_run_id="", run_id=None):
+                  poll_seconds=10, pipeline_run_id="", run_id=None, freshness=None,
+                  before_publish=None):
     run_id = run_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:12]
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", run_id):
         raise ValueError("Invalid run ID")
@@ -336,6 +428,8 @@ def publish_batch(rows, client, store, environment="test", timeout_seconds=1200,
     manifest = {"schemaVersion": 1, "status": "Running", "runId": run_id,
                 "environment": environment, "pipelineRunId": pipeline_run_id,
                 "exportedAtUtc": datetime.now(timezone.utc).isoformat(), "images": []}
+    if freshness is not None:
+        manifest["freshness"] = {"beforeExport": freshness}
     try:
         # Download and validate the full set before writing any display images.
         with tempfile.TemporaryDirectory() as directory:
@@ -349,6 +443,8 @@ def publish_batch(rows, client, store, environment="test", timeout_seconds=1200,
                     "reportId": row["reportId"], "workspaceId": row["workspaceId"],
                     "relativePath": f"{prefix}/images/{row['imageName']}", **metadata,
                 })
+            if before_publish:
+                manifest["freshness"]["beforePublication"] = before_publish()
             for index, item in enumerate(manifest["images"]):
                 store.put_image(item["relativePath"], (Path(directory) / f"{index}.png").read_bytes())
         manifest["status"] = "Succeeded"
@@ -371,9 +467,11 @@ def publish_batch(rows, client, store, environment="test", timeout_seconds=1200,
 
 def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
                 source_workspace_override="", report_overrides=None, environment="test",
-                timeout_seconds=1200, poll_seconds=10, pipeline_run_id=""):
-    if mode not in {"validate", "export"}:
-        raise ValueError("mode must be validate or export")
+                timeout_seconds=1200, poll_seconds=10, pipeline_run_id="",
+                freshness_required=False, freshness_timezone="America/Chicago",
+                freshness_wait_seconds=0, freshness_poll_seconds=30):
+    if mode not in {"validate", "freshness", "export"}:
+        raise ValueError("mode must be validate, freshness, or export")
     timeout_seconds, poll_seconds = int(timeout_seconds), int(poll_seconds)
     if not 30 <= timeout_seconds <= 7200 or not 1 <= poll_seconds <= 60:
         raise ValueError("Invalid polling/timeout settings")
@@ -388,6 +486,17 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
         return {"mode": "validate", "imageCount": len(rows), "images": [
             {k: row[k] for k in ("imageName", "order", "pageId", "pageName")} for row in rows
         ], "note": "Page lookup only; no PNG exports, writes, or data-freshness guarantee"}
-    manifest = publish_batch(rows, client, store, environment, timeout_seconds, poll_seconds, pipeline_run_id)
+    freshness = None
+    guard = None
+    if as_bool(freshness_required) or mode == "freshness":
+        def guard():
+            return check_freshness(rows, config, client, time_zone=freshness_timezone,
+                wait_seconds=freshness_wait_seconds, poll_seconds=freshness_poll_seconds)
+        freshness = guard()
+    if mode == "freshness":
+        return {"mode": "freshness", "status": "FreshnessVerified", "imageCount": len(rows),
+                "freshness": freshness, "imagesExported": False}
+    manifest = publish_batch(rows, client, store, environment, timeout_seconds, poll_seconds,
+                             pipeline_run_id, freshness=freshness, before_publish=guard)
     return {"mode": "export", "runId": manifest["runId"], "imageCount": len(manifest["images"]),
             "manifestPath": f"runs/{manifest['runId']}/manifest.json"}
