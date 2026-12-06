@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 
 def digest(value):
@@ -379,8 +380,62 @@ class ProductionMigration:
         self.save()
         print('PRODUCTION_MODELS_UNCHANGED')
 
+    def publish_accepted_test(self):
+        """Publish the byte-verified acceptance batch, without rerendering reports."""
+        test=self.record.get('exportTest',{})
+        if not test.get('passed'):
+            raise RuntimeError('A successful production acceptance run is required')
+        prefix='runs/'+test['batchId']
+        if not re.fullmatch(r'runs/[A-Za-z0-9_-]{1,100}',prefix):
+            raise ValueError('Unsafe accepted batch ID')
+        source=self.root+'/validation/production-acceptance'
+        manifest=self.read(source+'/'+prefix+'/manifest.json')
+        today=datetime.now(timezone.utc).astimezone(ZoneInfo('America/Chicago')).date().isoformat()
+        if any(e['expectedDateCentral']!=today or not e['passed']
+               for entries in manifest['freshness'].values() for e in entries):
+            raise RuntimeError('Acceptance data is no longer from the current Central business date')
+        expected={r['imageName'] for r in self.read(self.root+'/config/reports.prod.json')['images']}
+        if {r['imageName'] for r in manifest['images']}!=expected:
+            raise RuntimeError('Accepted images do not match production configuration')
+        latest_path=self.root+'/latest.json'
+        if self.utils.fs.exists(latest_path):
+            current=self.read(latest_path)
+            if current['runId']==manifest['runId']:
+                return current
+            raise RuntimeError('Production already has another accepted batch; do not overwrite it')
+        self.utils.fs.mkdirs(self.root+'/'+prefix+'/images')
+        with tempfile.TemporaryDirectory() as directory:
+            for index,image in enumerate(manifest['images']):
+                relative=image['relativePath']
+                if relative!=prefix+'/images/'+image['imageName'] or not re.fullmatch('[A-Za-z0-9][A-Za-z0-9._-]*[.]png',image['imageName']):
+                    raise ValueError('Unsafe acceptance image path')
+                local=Path(directory)/f'{index}.png'
+                if self.utils.fs.cp(source+'/'+relative,local.as_uri(),False) is False:
+                    raise RuntimeError('Acceptance image read failed')
+                payload=local.read_bytes()
+                if len(payload)!=image['bytes'] or hashlib.sha256(payload).hexdigest()!=image['sha256']:
+                    raise RuntimeError('Acceptance image hash/size mismatch')
+                if self.utils.fs.cp(local.as_uri(),self.root+'/'+relative,False) is False:
+                    raise RuntimeError('Production image copy failed')
+                verify=Path(directory)/f'{index}-verify.png'
+                if self.utils.fs.cp(self.root+'/'+relative,verify.as_uri(),False) is False:
+                    raise RuntimeError('Production image read-back failed')
+                if hashlib.sha256(verify.read_bytes()).hexdigest()!=image['sha256']:
+                    raise RuntimeError('Production image read-back hash differs')
+        if self.utils.fs.exists(latest_path):
+            raise RuntimeError('Another writer published during acceptance copy; pointer preserved')
+        self.write(self.root+'/'+prefix+'/manifest.json',manifest)
+        self.write(self.root+'/'+prefix+'/_SUCCESS.json',{'status':'Succeeded','runId':manifest['runId']})
+        pointer={'schemaVersion':1,'runId':manifest['runId'],'manifestPath':prefix+'/manifest.json','successPath':prefix+'/_SUCCESS.json'}
+        self.write(latest_path,pointer)
+        self.record['publishedBatch']={'runId':manifest['runId'],'imageCount':len(manifest['images']),
+            'allCopiedHashesVerified':True,'path':self.root+'/'+prefix}
+        self.save()
+        print(json.dumps(self.record['publishedBatch']))
+        return pointer
+
     def enable_schedule(self):
-        if not self.record.get('exportTest',{}).get('passed') or not self.record.get('modelDefinitionsUnchanged'):
+        if not self.record.get('publishedBatch') or not self.record.get('modelDefinitionsUnchanged'):
             raise RuntimeError('Production export/model verification is required before scheduling')
         if self.record.get('scheduleId'): raise RuntimeError('Schedule already exists; inspect instead of duplicating')
         url=self.base+f"/items/{self.record['pipelineId']}/jobs/Pipeline/schedules"
@@ -392,6 +447,29 @@ class ProductionMigration:
         schedule=response.json()
         self.record.update(scheduleId=schedule['id'],phase='ProductionExportScheduled')
         self.record['scheduleReadback']=self.api.request('GET',url).json()
+        found=next(s for s in self.record['scheduleReadback']['value'] if s['id']==schedule['id'])
+        if (not found['enabled'] or found['configuration']['times']!=['07:00'] or
+                found['configuration']['localTimeZoneId']!='Central Standard Time'):
+            raise RuntimeError('Production schedule read-back differs')
         self.save()
         print(json.dumps({'phase':self.record['phase'],'schedule':self.record['scheduleReadback'],
                           'deliveryEnabled':False}))
+
+    def disable_dev_export_schedule(self):
+        if self.record.get('phase')!='ProductionExportScheduled':
+            raise RuntimeError('Verified production scheduling is required before dev handoff')
+        base=f"https://api.fabric.microsoft.com/v1/workspaces/{self.dev}/items/{self.settings['sourcePipeline']}/jobs/Pipeline/schedules"
+        schedules=self.api.request('GET',base).json()['value']
+        before={s['id']:s for s in self.record['sourceScheduleBefore']['value']}
+        for schedule in schedules:
+            if not schedule['enabled']: continue
+            if schedule['id'] not in before or schedule['configuration']!=before[schedule['id']]['configuration']:
+                raise RuntimeError('Dev schedule changed since capture; inspect before disabling')
+            self.api.request('PATCH',base+'/'+schedule['id'],{'enabled':False})
+        readback=self.api.request('GET',base).json()
+        if any(s['enabled'] for s in readback['value']):
+            raise RuntimeError('Dev schedule is still enabled')
+        self.record['devScheduleReadback']=readback
+        self.record['devExportScheduleDisabled']=True
+        self.save()
+        print('DEV_EXPORT_SCHEDULE_DISABLED')

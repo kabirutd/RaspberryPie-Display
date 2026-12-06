@@ -2,8 +2,15 @@ import base64
 import copy
 import json
 import unittest
+import hashlib
+from pathlib import Path
+from types import SimpleNamespace
+from datetime import datetime,timezone
+from zoneinfo import ZoneInfo
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
-from production_migration import (report_fingerprint,notebook_parameters,
+from production_migration import (ProductionMigration,report_fingerprint,notebook_parameters,
                                   set_notebook_parameters,promote_config,FabricAPI)
 from build_bundle import notebook,DEFAULTS
 from test_freshness import config
@@ -16,7 +23,58 @@ def part(path,value):
             'payloadType':'InlineBase64'}
 
 
+class Files:
+    def __init__(self,corrupt=False): self.values={}; self.corrupt=corrupt
+    def exists(self,path): return path in self.values
+    def mkdirs(self,path): pass
+    def put(self,path,value,overwrite): self.values[path]=value.encode(); return True
+    def cp(self,source,target,recursive):
+        payload=(Path(url2pathname(urlsplit(source).path)).read_bytes()
+                 if source.startswith('file:') else self.values[source])
+        if target.startswith('file:'): Path(url2pathname(urlsplit(target).path)).write_bytes(payload)
+        else: self.values[target]=b'corrupt' if self.corrupt and '/validation/' not in target else payload
+        return True
+
+
 class ProductionMigrationTests(unittest.TestCase):
+    def publication_fixture(self,corrupt=False):
+        migration=ProductionMigration.__new__(ProductionMigration)
+        migration.root='abfss://test/Files/TV-Display'
+        migration.utils=SimpleNamespace(fs=Files(corrupt))
+        migration.record={'exportTest':{'passed':True,'batchId':'accepted'}}
+        migration.save=lambda:None
+        payload=b'verified-acceptance-payload'
+        evidence={'passed':True,'expectedDateCentral':datetime.now(timezone.utc).astimezone(ZoneInfo('America/Chicago')).date().isoformat()}
+        manifest={'runId':'accepted','images':[{'imageName':'a.png','relativePath':'runs/accepted/images/a.png',
+            'bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest()}],
+            'freshness':{'beforeExport':[evidence],'beforePublication':[evidence]}}
+        migration.write(migration.root+'/config/reports.prod.json',{'images':[{'imageName':'a.png'}]})
+        migration.write(migration.root+'/validation/production-acceptance/runs/accepted/manifest.json',manifest)
+        migration.utils.fs.values[migration.root+'/validation/production-acceptance/runs/accepted/images/a.png']=payload
+        return migration
+
+    def test_copy_acceptance_publishes_only_verified_bytes(self):
+        migration=self.publication_fixture()
+        result=migration.publish_accepted_test()
+        self.assertEqual(result['runId'],'accepted')
+        self.assertTrue(migration.record['publishedBatch']['allCopiedHashesVerified'])
+        self.assertTrue(migration.utils.fs.exists(migration.root+'/runs/accepted/_SUCCESS.json'))
+        self.assertEqual(migration.publish_accepted_test(),result)
+
+    def test_corrupt_copy_and_other_existing_batch_never_replace_pointer(self):
+        migration=self.publication_fixture(corrupt=True)
+        with self.assertRaises(RuntimeError): migration.publish_accepted_test()
+        self.assertFalse(migration.utils.fs.exists(migration.root+'/latest.json'))
+        self.assertFalse(migration.utils.fs.exists(migration.root+'/runs/accepted/_SUCCESS.json'))
+        migration=self.publication_fixture()
+        migration.write(migration.root+'/latest.json',{'runId':'another-good-batch'})
+        with self.assertRaises(RuntimeError): migration.publish_accepted_test()
+        self.assertEqual(migration.read(migration.root+'/latest.json')['runId'],'another-good-batch')
+
+    def test_scheduling_requires_a_published_verified_batch(self):
+        migration=self.publication_fixture()
+        migration.record['modelDefinitionsUnchanged']=True
+        with self.assertRaises(RuntimeError): migration.enable_schedule()
     def test_fingerprint_ignores_binding_and_item_metadata_but_not_report_content(self):
         original={'parts':[part('.platform',{'id':1}),part('definition.pbir',{'model':1}),
             part('definition/pages/a/page.json',{'name':'a','x':1})]}
