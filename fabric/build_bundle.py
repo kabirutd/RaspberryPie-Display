@@ -164,6 +164,8 @@ def main():
                   "environment": args.environment,
                   "requireUpstreamSuccess": original.get("settings", {}).get("waitForIngestion", "Yes"),
                   "settings": original.get("settings", {}), "images": images}
+    if "freshnessChecks" in original:
+        normalized["freshnessChecks"] = original["freshnessChecks"]
     write_json(args.out / "config" / f"reports.{args.environment}.json", normalized)
     write_json(args.out / "vinson-power-bi-images-requirements.json", original)
     write_json(args.out / "NB_TV_Display_Export_Pilot.ipynb", notebook(parameters))

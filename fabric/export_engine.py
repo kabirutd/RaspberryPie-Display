@@ -434,14 +434,26 @@ def check_freshness(rows, config, client, *, time_zone="America/Chicago", wait_s
         model_workspace = guid(rule["datasetWorkspaceId"])
         if bound.get("datasetWorkspaceId") and bound["datasetWorkspaceId"] != model_workspace:
             raise ExportError("Report model workspace differs from the freshness configuration")
-        query = rule.get("query", "")
-        if not isinstance(query, str) or not query.lstrip().upper().startswith("EVALUATE "):
-            raise ValueError("Supply a reviewed EVALUATE query returning one data watermark")
-        kind = rule.get("valueKind", "timestamp")
-        if kind not in {"timestamp", "business_date"}:
-            raise ValueError("Watermark valueKind must be timestamp or business_date")
-        source_zone = ZoneInfo(rule.get("sourceTimeZone", "UTC"))
-        selected.append((rule, model_workspace, source_zone, kind))
+        watermarks = rule.get("watermarks", [rule])
+        if not isinstance(watermarks, list) or not 1 <= len(watermarks) <= 20:
+            raise ValueError("A report needs 1–20 reviewed watermarks")
+        names = set()
+        for index, watermark in enumerate(watermarks):
+            if not isinstance(watermark, dict):
+                raise ValueError("Each watermark must be an object")
+            query = watermark.get("query", "")
+            if not isinstance(query, str) or not query.lstrip().upper().startswith("EVALUATE "):
+                raise ValueError("Supply a reviewed EVALUATE query returning one data watermark")
+            name = str(watermark.get("name", f"watermark-{index+1}"))
+            if not name.strip() or name in names:
+                raise ValueError("Watermark names must be nonempty and unique within a report")
+            names.add(name)
+            kind = watermark.get("valueKind", "timestamp")
+            if kind not in {"timestamp", "business_date"}:
+                raise ValueError("Watermark valueKind must be timestamp or business_date")
+            source_zone = ZoneInfo(watermark.get("sourceTimeZone", "UTC"))
+            selected.append(({**watermark, "reportId": rule["reportId"],
+                "datasetId": rule["datasetId"], "name": name}, model_workspace, source_zone, kind))
     started = clock()
     while True:
         instant = now() if now else datetime.now(timezone.utc)
@@ -468,7 +480,7 @@ def check_freshness(rows, config, client, *, time_zone="America/Chicago", wait_s
                     data_as_of = stamp.astimezone(zone).isoformat()
             except ValueError:
                 raise ExportError("Data watermark is not an ISO date/timestamp") from None
-            entry = {"reportId": rule["reportId"], "datasetId": rule["datasetId"],
+            entry = {"reportId": rule["reportId"], "datasetId": rule["datasetId"], "checkName": rule["name"],
                      "dataAsOfCentral": data_as_of, "dataDateCentral": data_date.isoformat(),
                      "expectedDateCentral": today.isoformat(), "timeZone": time_zone,
                      "checkedAtUtc": instant.isoformat(), "passed": data_date == today}
@@ -511,7 +523,7 @@ def publish_batch(rows, client, store, environment="test", timeout_seconds=1200,
                 })
             if before_publish:
                 after = before_publish()
-                fields = ("reportId", "datasetId", "dataAsOfCentral", "expectedDateCentral")
+                fields = ("reportId", "datasetId", "checkName", "dataAsOfCentral", "expectedDateCentral")
                 signature = lambda entries: [tuple(e.get(k) for k in fields) for e in entries]
                 if signature(after) != signature(freshness):
                     raise ExportError("Model data or Central business date changed during export; batch held")
