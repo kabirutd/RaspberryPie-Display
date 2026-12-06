@@ -444,7 +444,12 @@ def publish_batch(rows, client, store, environment="test", timeout_seconds=1200,
                     "relativePath": f"{prefix}/images/{row['imageName']}", **metadata,
                 })
             if before_publish:
-                manifest["freshness"]["beforePublication"] = before_publish()
+                after = before_publish()
+                fields = ("reportId", "datasetId", "dataAsOfCentral", "expectedDateCentral")
+                signature = lambda entries: [tuple(e.get(k) for k in fields) for e in entries]
+                if signature(after) != signature(freshness):
+                    raise ExportError("Model data or Central business date changed during export; batch held")
+                manifest["freshness"]["beforePublication"] = after
             for index, item in enumerate(manifest["images"]):
                 store.put_image(item["relativePath"], (Path(directory) / f"{index}.png").read_bytes())
         manifest["status"] = "Succeeded"

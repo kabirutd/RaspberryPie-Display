@@ -124,6 +124,16 @@ class FreshnessTests(unittest.TestCase):
         self.assertEqual(client.exports,0)
         self.assertEqual(store.jsons,{'latest.json':{'runId':'previous-good-run'}})
 
+    def test_changed_watermark_during_render_holds_batch(self):
+        client,store=Client(),FakeStore()
+        first=[{'reportId':R,'dataAsOfCentral':'2026-12-05T06:00:00-06:00'}]
+        second=[{'reportId':R,'dataAsOfCentral':'2026-12-05T07:00:00-06:00'}]
+        with patch('export_engine.check_freshness',side_effect=[first,second]):
+            with self.assertRaisesRegex(ExportError,'changed during export'):
+                run_exports(config(),client,store,mode='export',freshness_required=True)
+        self.assertFalse(store.images)
+        self.assertEqual(store.jsons['latest.json']['runId'],'previous-good-run')
+
     def test_pipeline_maps_freshness_parameters(self):
         p = pipeline(DEFAULTS)['properties']
         self.assertEqual(p['parameters']['freshness_required']['defaultValue'],'true')
