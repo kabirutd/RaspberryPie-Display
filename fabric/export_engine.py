@@ -458,6 +458,8 @@ def check_freshness(rows, config, client, *, time_zone="America/Chicago", wait_s
                 if kind == "business_date":
                     data_date = stamp.date()
                     data_as_of = data_date.isoformat()
+                    if data_date > today:
+                        raise ExportError("Data watermark is future dated; export blocked")
                 else:
                     stamp = stamp.replace(tzinfo=source_zone) if stamp.tzinfo is None else stamp
                     if stamp > instant:

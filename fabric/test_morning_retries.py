@@ -3,7 +3,7 @@ import traceback
 import unittest
 from unittest.mock import patch
 
-from export_engine import ExportError, StaleDataError, MorningRetry, STALE_RETRY_MARKER, run_exports
+from export_engine import ExportError, StaleDataError, MorningRetry, STALE_RETRY_MARKER, run_exports, check_freshness
 from test_freshness import Client, config, clock
 from test_export_engine import FakeStore, W
 from build_bundle import DEFAULTS, pipeline
@@ -87,6 +87,15 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(policy['retryIntervalInSeconds'], int(DEFAULTS['freshness_retry_delay_seconds']))
         self.assertIn('.Error.Message', policy['retryConditions']['value'])
         self.assertIn(STALE_RETRY_MARKER, policy['retryConditions']['value'])
+
+    def test_future_business_date_is_not_a_retryable_stale_error(self):
+        data = config()
+        data['freshnessChecks'][0]['valueKind'] = 'business_date'
+        with self.assertRaises(ExportError) as error:
+            check_freshness([{'workspaceId':data['freshnessChecks'][0]['reportWorkspaceId'],
+                              'reportId':data['freshnessChecks'][0]['reportId']}],
+                data, Client('2026-12-06'), now=clock('2026-12-05T13:00:00Z'))
+        self.assertNotIsInstance(error.exception, StaleDataError)
 
 
 if __name__ == '__main__': unittest.main()

@@ -82,11 +82,11 @@ elif validation_scenario != 'recover':
     activity['typeProperties']['notebookId'] = nbitem['id']
     activity['typeProperties']['parameters']['validation_scenario'] = {'type':'string',
         'value':{'type':'Expression','value':'@string(pipeline().parameters.validation_scenario)'}}
-    activity['policy'].update(retry=3,retryIntervalInSeconds=10)
-    for key,value in {'freshness_wait_seconds':'0','freshness_retry_delay_seconds':'10',
+    activity['policy'].update(retry=3,retryIntervalInSeconds=30)
+    for key,value in {'freshness_wait_seconds':'0','freshness_retry_delay_seconds':'30',
             'freshness_retry_cutoff':'23:59','mode':'export'}.items():
         props['parameters'][key]['defaultValue'] = value
-    props['description'] = 'Unscheduled retry validation: 10-second intervals, isolated outputs.'
+    props['description'] = 'Unscheduled retry validation: 30-second intervals, isolated outputs.'
     pipeitem = operation('POST', api+'/dataPipelines', {'displayName':'PL_TV_Retry_Validation_'+tag,
         'definition':{'parts':[{'path':'pipeline-content.json','payloadType':'InlineBase64',
             'payload':base64.b64encode(json.dumps(pipe).encode()).decode()}]}})
