@@ -12,8 +12,10 @@ import copy
 import hashlib
 import json
 import re
+import tempfile
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -24,9 +26,13 @@ def digest(value):
 
 def report_fingerprint(definition):
     parts = {}
+    references=' '.join(base64.b64decode(p['payload']).decode('utf-8') for p in definition['parts']
+        if p['path'].startswith('definition/') and p['path'].endswith('.json'))
     for part in definition['parts']:
         path = part['path']
-        if path in {'.platform', 'definition.pbir'} or path.startswith('.pbi/'):
+        if path in {'.platform', 'definition.pbir','semanticModelDiagramLayout.json'} or path.startswith('.pbi/'):
+            continue
+        if path.startswith('StaticResources/SharedResources/BaseThemes/') and Path(path).stem not in references:
             continue
         raw = base64.b64decode(part['payload'])
         if path.endswith('.json'):
@@ -169,7 +175,14 @@ class ProductionMigration:
         self.root = self.record.get('productionRoot')
 
     def read(self,path):
-        return json.loads(self.utils.fs.head(path,16*1024*1024))
+        # fs.head can truncate service responses even when a larger limit is supplied.
+        with tempfile.TemporaryDirectory() as directory:
+            target=Path(directory)/'record.json'
+            if self.utils.fs.cp(path,target.as_uri(),False) is False:
+                raise RuntimeError('Could not read migration evidence')
+            if target.stat().st_size>64*1024*1024:
+                raise RuntimeError('Migration evidence exceeds 64 MiB')
+            return json.loads(target.read_text(encoding='utf-8-sig'))
 
     def write(self,path,value):
         self.utils.fs.mkdirs(path.rsplit('/',1)[0])

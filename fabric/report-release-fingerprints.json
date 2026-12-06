@@ -2,8 +2,8 @@
   "warehouse": {
     "sourceCommit": "3030222f3977cf378d66e9b1be4c837c12e8dcff",
     "expectedFingerprint": {
-      "sha256": "a2dcee24c10746c06ed6e812f48d487e731e33e2c9a2b60b4587b768ef011393",
-      "partCount": 895,
+      "sha256": "4d540953b1df0184858b81812339bcaa64aedbd9fedd2cab992caa457961e25e",
+      "partCount": 894,
       "groups": {
         "definition/report.json": "653510b04833985cd20a4d8a39948f0f10ca65ecb63bfb308d42a0d0eac937ce",
         "definition/reportExtensions.json": "e073a2d7fe2ed6efc846e7afaba4977c9689aed783a1a04467e26a369c3d4357",
@@ -56,17 +56,16 @@
         "definition/pages/f61d054f8306ac5c7264": "6371cdd510375bfc835bfbda2b28125d9f52538e11182f1f33fd64bf98a2a065",
         "definition/pages/fa1afa26c5b728b6eb1b": "b44e5a9cffbb608853ab028b9950a24e93b5e89810fe252fb57a3d38ae666975",
         "definition/pages/fa692fbfbb5466ee78a1": "1c1be162576c13c4bb1109e99d192410386d1c3bc57656a99f40ad6a2bb083f4",
-        "StaticResources": "4271dba6cc051088732b384741f3a96c034b0ff476f81c8758a8534e1b46f8d3"
+        "StaticResources": "9044ed51a2602392409cba2b999f58030fafbba8688a46d87f933ae38d253cb1"
       }
     }
   },
   "otd": {
     "sourceCommit": "f1ea2839b774ee401d64d7653ea26436e2ba83d5",
     "expectedFingerprint": {
-      "sha256": "3b8d640bff395f4c14587d71958491199a69dd7c86292887382d0b5d6d1eadc9",
-      "partCount": 1813,
+      "sha256": "682286de6cb31064461dbcb95f8cc83e16a0cc21bdc91b88ba859c901ae85aa7",
+      "partCount": 1812,
       "groups": {
-        "semanticModelDiagramLayout.json": "1a42bff6c3fd88d294a440486c2d81cee87c3af46849a6ea572954fed830c81e",
         "definition/report.json": "55ae488fecb3bed5e57468037c6f0ef195d4531f23733b44be397876376f80a7",
         "definition/reportExtensions.json": "dd08b48ace5c39da6d301f11afcddc9696cbfb824c36ae33fcfb6065d22b835d",
         "definition/version.json": "c673bb591787f8fbefa22121d228733dd41cc918c02f4bf59cab0d3605e59e16",

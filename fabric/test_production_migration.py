@@ -41,6 +41,16 @@ class ProductionMigrationTests(unittest.TestCase):
         self.assertEqual(data['environment'] if 'environment' in data else 'test','test')
         self.assertEqual(data['freshnessChecks'][0]['reportId'],R)
 
+    def test_authoring_diagram_and_unused_theme_are_not_rendering_content(self):
+        definition={'parts':[part('definition/report.json',{'theme':'Active'}),
+            part('StaticResources/SharedResources/BaseThemes/Active.json',{'color':'red'})]}
+        extra=copy.deepcopy(definition)
+        extra['parts'] += [part('semanticModelDiagramLayout.json',{'layout':1}),
+                          part('StaticResources/SharedResources/BaseThemes/Unused.json',{'color':'blue'})]
+        self.assertEqual(report_fingerprint(definition),report_fingerprint(extra))
+        extra['parts'][1]=part('StaticResources/SharedResources/BaseThemes/Active.json',{'color':'green'})
+        self.assertNotEqual(report_fingerprint(definition),report_fingerprint(extra))
+
     def test_notebook_drops_dev_bindings_and_outputs_preserves_retry_defaults(self):
         nb=notebook(DEFAULTS)
         nb['metadata']['dependencies']={'lakehouse':{'default_lakehouse':W}}
