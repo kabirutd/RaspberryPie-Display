@@ -26,6 +26,8 @@ DEFAULTS = {
     "key_vault_url": "", "client_secret_name": "",
     "freshness_required": "true", "freshness_timezone": "America/Chicago",
     "freshness_wait_seconds": "600", "freshness_poll_seconds": "30",
+    "freshness_retry_enabled": "true", "freshness_retry_cutoff": "09:00",
+    "freshness_retry_delay_seconds": "900",
 }
 
 RUNTIME = '''import json
@@ -69,6 +71,8 @@ result = run_exports(
     pipeline_run_id=pipeline_run_id,
     freshness_required=freshness_required, freshness_timezone=freshness_timezone,
     freshness_wait_seconds=freshness_wait_seconds, freshness_poll_seconds=freshness_poll_seconds,
+    freshness_retry_enabled=freshness_retry_enabled, freshness_retry_cutoff=freshness_retry_cutoff,
+    freshness_retry_delay_seconds=freshness_retry_delay_seconds,
 )
 print(json.dumps(result, indent=2))
 notebookutils.notebook.exit(json.dumps(result))
@@ -118,7 +122,8 @@ def pipeline(parameters, notebook_workspace_id="__NOTEBOOK_WORKSPACE_ID__", note
         "parameters": params,
         "activities": [{
             "name": "Export_Report_Images_To_OneLake", "type": "TridentNotebook", "dependsOn": [],
-            "policy": {"timeout": "0.03:00:00", "retry": 0, "retryIntervalInSeconds": 60,
+            "policy": {"timeout": "0.03:00:00", "retry": 3, "retryIntervalInSeconds": 900,
+                       "retryConditions": {"type": "Expression", "value": "@contains(activity('Export_Report_Images_To_OneLake').Error.Message, 'TV_DISPLAY_STALE_RETRYABLE:')"},
                        "secureInput": True, "secureOutput": True},
             "typeProperties": {"notebookId": notebook_id, "workspaceId": notebook_workspace_id,
                                "parameters": activity_params},

@@ -13,7 +13,7 @@ import tempfile
 import time
 import uuid
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 from zoneinfo import ZoneInfo
@@ -24,6 +24,66 @@ MAX_IMAGE_BYTES = 50 * 1024 * 1024
 
 class ExportError(RuntimeError):
     pass
+
+
+class StaleDataError(ExportError):
+    """A valid watermark belongs to an earlier Central business date."""
+
+
+STALE_RETRY_MARKER = "TV_DISPLAY_STALE_RETRYABLE:"
+
+
+class MorningRetry:
+    """Persist activity attempts across Spark sessions; Fabric owns the wait."""
+    def __init__(self, store, pipeline_run_id, cutoff="09:00", delay_seconds=900,
+                 now=None):
+        self.store = store
+        self.now = now or (lambda: datetime.now(timezone.utc))
+        self.zone = ZoneInfo("America/Chicago")
+        if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", cutoff):
+            raise ValueError("Retry cutoff must be HH:MM Central")
+        self.hour, self.minute = map(int, cutoff.split(":"))
+        self.delay = int(delay_seconds)
+        if not 1 <= self.delay <= 3600:
+            raise ValueError("Retry delay must be 1–3600 seconds")
+        self.key = "freshness-retries/" + guid(pipeline_run_id, "Pipeline run") + ".json"
+        current = self.instant()
+        previous = store.read_optional(self.key)
+        self.record = previous or {"businessDateCentral": current.date().isoformat(),
+                                   "attempt": 0, "status": "New"}
+        if previous and (previous.get("status") != "Stale" or
+                         int(previous["attempt"]) >= 4 or
+                         previous["businessDateCentral"] != current.date().isoformat() or
+                         current >= self.deadline(current)):
+            raise ExportError("Morning retry stopped: cutoff, attempt limit, or prior non-stale attempt")
+        self.record.update(attempt=int(self.record["attempt"]) + 1, status="Checking",
+                           startedAtUtc=current.astimezone(timezone.utc).isoformat())
+        store.put_json(self.key, self.record)
+
+    def instant(self):
+        value = self.now()
+        if value.tzinfo is None:
+            raise ValueError("Retry clock must include a time zone")
+        return value.astimezone(self.zone)
+
+    def deadline(self, current):
+        return current.replace(hour=self.hour, minute=self.minute, second=0, microsecond=0)
+
+    def stale(self, error):
+        current = self.instant()
+        eligible = (self.record["attempt"] < 4 and
+                    current.date().isoformat() == self.record["businessDateCentral"] and
+                    current + timedelta(seconds=self.delay) < self.deadline(current))
+        self.record.update(status="Stale" if eligible else "Stopped",
+                           checkedAtUtc=current.astimezone(timezone.utc).isoformat())
+        self.store.put_json(self.key, self.record)
+        if eligible:
+            raise StaleDataError(STALE_RETRY_MARKER + " " + str(error)) from None
+        raise ExportError("Stale data; morning retry window or attempt limit exhausted") from None
+
+    def completed(self):
+        self.record["status"] = "Completed"
+        self.store.put_json(self.key, self.record)
 
 
 def as_bool(value):
@@ -322,6 +382,10 @@ class OneLakeStore:
                 raise ExportError("Configuration file exceeds 4 MiB")
             return json.loads(target.read_text(encoding="utf-8-sig"))
 
+    def read_optional(self, relative):
+        uri = self.base + "/" + relative
+        return self.read_json(uri) if self.fs.exists(uri) else None
+
     def put_json(self, relative, value):
         destination = self.base + "/" + relative
         parent = str(PurePosixPath(relative).parent)
@@ -412,7 +476,7 @@ def check_freshness(rows, config, client, *, time_zone="America/Chicago", wait_s
         if not stale:
             return evidence
         if clock() - started >= wait_seconds:
-            raise ExportError("Freshness check blocked export: expected " + today.isoformat() +
+            raise StaleDataError("Freshness check blocked export: expected " + today.isoformat() +
                               " in America/Chicago; model data dates: " +
                               ", ".join(x["dataDateCentral"] for x in stale))
         sleep(min(poll_seconds, max(0, wait_seconds - (clock() - started))))
@@ -474,7 +538,9 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
                 source_workspace_override="", report_overrides=None, environment="test",
                 timeout_seconds=1200, poll_seconds=10, pipeline_run_id="",
                 freshness_required=False, freshness_timezone="America/Chicago",
-                freshness_wait_seconds=0, freshness_poll_seconds=30):
+                freshness_wait_seconds=0, freshness_poll_seconds=30,
+                freshness_retry_enabled=False, freshness_retry_cutoff="09:00",
+                freshness_retry_delay_seconds=900, retry_now=None):
     if mode not in {"validate", "freshness", "export"}:
         raise ValueError("mode must be validate, freshness, or export")
     timeout_seconds, poll_seconds = int(timeout_seconds), int(poll_seconds)
@@ -486,6 +552,12 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
     require_ready = as_bool(config.get("requireUpstreamSuccess", settings.get("waitForIngestion", True)))
     if mode == "export" and require_ready and not as_bool(upstream_ready):
         raise ValueError("Upstream readiness is required. Wire a successful ingestion dependency or confirm readiness for a manual test.")
+    retry = None
+    if mode == "export" and as_bool(freshness_retry_enabled):
+        if not as_bool(freshness_required):
+            raise ValueError("Automatic stale-data retries require the freshness guard")
+        retry = MorningRetry(store, pipeline_run_id, freshness_retry_cutoff,
+                             freshness_retry_delay_seconds, retry_now)
     rows = resolve_pages(normalize_requirements(config, source_workspace_override, report_overrides), client)
     if mode == "validate":
         return {"mode": "validate", "imageCount": len(rows), "images": [
@@ -497,11 +569,18 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
         def guard():
             return check_freshness(rows, config, client, time_zone=freshness_timezone,
                 wait_seconds=freshness_wait_seconds, poll_seconds=freshness_poll_seconds)
-        freshness = guard()
+        try:
+            freshness = guard()
+        except StaleDataError as error:
+            if retry:
+                retry.stale(error)
+            raise
     if mode == "freshness":
         return {"mode": "freshness", "status": "FreshnessVerified", "imageCount": len(rows),
                 "freshness": freshness, "imagesExported": False}
     manifest = publish_batch(rows, client, store, environment, timeout_seconds, poll_seconds,
                              pipeline_run_id, freshness=freshness, before_publish=guard)
+    if retry:
+        retry.completed()
     return {"mode": "export", "runId": manifest["runId"], "imageCount": len(manifest["images"]),
             "manifestPath": f"runs/{manifest['runId']}/manifest.json"}

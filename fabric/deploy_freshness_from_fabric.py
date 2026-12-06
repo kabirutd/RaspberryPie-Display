@@ -63,7 +63,9 @@ def deploy_freshness(workspace, lakehouse, source_commit, checks):
     config['settings']['timeZone'] = 'America/Chicago'
 
     additions = {'freshness_required':'true', 'freshness_timezone':'America/Chicago',
-                 'freshness_wait_seconds':'600', 'freshness_poll_seconds':'30'}
+                 'freshness_wait_seconds':'600', 'freshness_poll_seconds':'30',
+                 'freshness_retry_enabled':'true', 'freshness_retry_cutoff':'09:00',
+                 'freshness_retry_delay_seconds':'900'}
     parameter_cell = next(c for c in notebook['cells'] if 'parameters' in c.get('metadata',{}).get('tags',[]))
     parameter_source = ''.join(parameter_cell['source'])
     for key, value in additions.items():
@@ -83,6 +85,10 @@ def deploy_freshness(workspace, lakehouse, source_commit, checks):
             raise RuntimeError('Unexpected export runtime; review instead of replacing')
         runtime = runtime.replace(marker, marker + '\n    freshness_required=freshness_required, freshness_timezone=freshness_timezone,\n    freshness_wait_seconds=freshness_wait_seconds, freshness_poll_seconds=freshness_poll_seconds,')
     runtime_cell['source'] = runtime.splitlines(True)
+    if 'freshness_retry_enabled=freshness_retry_enabled' not in runtime:
+        runtime = runtime.replace('pipeline_run_id=pipeline_run_id,',
+            'pipeline_run_id=pipeline_run_id,\n    freshness_retry_enabled=freshness_retry_enabled, freshness_retry_cutoff=freshness_retry_cutoff,\n    freshness_retry_delay_seconds=freshness_retry_delay_seconds,')
+        runtime_cell['source'] = runtime.splitlines(True)
     for cell in notebook['cells']:
         if cell['cell_type']=='code':
             cell['outputs']=[]
@@ -92,6 +98,9 @@ def deploy_freshness(workspace, lakehouse, source_commit, checks):
     activity = next(a for a in props['activities'] if a['name']=='Export_Report_Images_To_OneLake')
     if activity['typeProperties']['notebookId'] != notebook_id:
         raise RuntimeError('Export activity points at an unexpected notebook')
+    activity['policy'].update(retry=3, retryIntervalInSeconds=900,
+        retryConditions={'type':'Expression', 'value':
+            "@contains(activity('Export_Report_Images_To_OneLake').Error.Message, 'TV_DISPLAY_STALE_RETRYABLE:')"})
     for key, value in additions.items():
         props['parameters'][key] = {'type':'String','defaultValue':value}
         activity['typeProperties']['parameters'][key] = {'type':'string',
@@ -110,6 +119,7 @@ def deploy_freshness(workspace, lakehouse, source_commit, checks):
               'notebookId':notebook_id,'pipelineId':pipeline_id,'timeZone':'America/Chicago',
               'required':True,'modelChecks':len(checks),'backupPath':backup,
               'scheduleChanged':False}
+    result['morningRetries'] = {'additionalAttempts':3,'intervalSeconds':900,'cutoffCentral':'09:00'}
     notebookutils.fs.put(root + '/config/freshness-deployment.test.json', json.dumps(result,indent=2), True)
     print(json.dumps(result))
     return result

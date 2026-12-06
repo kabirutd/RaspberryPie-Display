@@ -93,6 +93,18 @@
       "freshness_poll_seconds": {
         "type": "String",
         "defaultValue": "30"
+      },
+      "freshness_retry_enabled": {
+        "type": "String",
+        "defaultValue": "true"
+      },
+      "freshness_retry_cutoff": {
+        "type": "String",
+        "defaultValue": "09:00"
+      },
+      "freshness_retry_delay_seconds": {
+        "type": "String",
+        "defaultValue": "900"
       }
     },
     "activities": [
@@ -102,8 +114,12 @@
         "dependsOn": [],
         "policy": {
           "timeout": "0.03:00:00",
-          "retry": 0,
-          "retryIntervalInSeconds": 60,
+          "retry": 3,
+          "retryIntervalInSeconds": 900,
+          "retryConditions": {
+            "type": "Expression",
+            "value": "@contains(activity('Export_Report_Images_To_OneLake').Error.Message, 'TV_DISPLAY_STALE_RETRYABLE:')"
+          },
           "secureInput": true,
           "secureOutput": true
         },
@@ -268,6 +284,27 @@
             "freshness_poll_seconds": {
               "value": {
                 "value": "@string(pipeline().parameters.freshness_poll_seconds)",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "freshness_retry_enabled": {
+              "value": {
+                "value": "@string(pipeline().parameters.freshness_retry_enabled)",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "freshness_retry_cutoff": {
+              "value": {
+                "value": "@string(pipeline().parameters.freshness_retry_cutoff)",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "freshness_retry_delay_seconds": {
+              "value": {
+                "value": "@string(pipeline().parameters.freshness_retry_delay_seconds)",
                 "type": "Expression"
               },
               "type": "string"
