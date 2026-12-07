@@ -303,16 +303,25 @@ class PowerBIClient:
     def report(self, workspace, report):
         return self.request("GET", f"/groups/{guid(workspace)}/reports/{guid(report)}").json()
 
-    def watermark(self, workspace, dataset, query, column="DataAsOf"):
+    def query_rows(self, workspace, dataset, query):
         result = self.request("POST", f"/groups/{guid(workspace)}/datasets/{guid(dataset)}/executeQueries",
             {"queries": [{"query": query}], "serializerSettings": {"includeNulls": True}}).json()
         results = result.get("results", [])
         if result.get("error") or len(results) != 1 or results[0].get("error"):
             raise ExportError("Freshness query failed; no PNG export attempted")
         tables = results[0].get("tables", [])
-        if len(tables) != 1 or tables[0].get("error") or len(tables[0].get("rows", [])) != 1:
-            raise ExportError("Freshness query must return exactly one table and one row")
-        row = tables[0]["rows"][0]
+        if len(tables) != 1 or tables[0].get("error"):
+            raise ExportError("Freshness query must return exactly one error-free table")
+        rows = tables[0].get("rows", [])
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 20:
+            raise ExportError("Freshness query must return 1–20 rows")
+        return rows
+
+    def watermark(self, workspace, dataset, query, column="DataAsOf"):
+        rows = self.query_rows(workspace, dataset, query)
+        if len(rows) != 1:
+            raise ExportError("Freshness query must return exactly one row")
+        row = rows[0]
         if set(row) != {"[" + column + "]"}:
             raise ExportError("Freshness query must return only the configured watermark column")
         return row["[" + column + "]"]
@@ -409,8 +418,84 @@ class OneLakeStore:
             raise ExportError("OneLake image size verification failed")
 
 
+def verify_source_snapshot(spec, client, workspace, dataset, read_json, instant):
+    """Match today's CDC check to a verified publication and the model's batch/version.
+
+    This permits unchanged CDC sources without inventing a new row-load date.
+    All receipts are read-only and checked again after the model query.
+    """
+    if read_json is None or not isinstance(spec, dict):
+        raise ExportError("Source snapshot verification requires a receipt reader")
+    paths = [spec.get(k, "") for k in ("sourceReceiptPath", "publicationReceiptPath")]
+    for path in paths:
+        match = re.fullmatch(r"abfss://([a-fA-F0-9-]{36})@onelake[.]dfs[.]fabric[.]microsoft[.]com/([a-fA-F0-9-]{36})/(Files/.+[.]json)", path)
+        if not match or ".." in path.split("/"):
+            raise ValueError("Source receipts must be explicit OneLake Files JSON paths")
+        guid(match[1]); guid(match[2])
+    expected = spec.get("expectedSheetIds", [])
+    model_scope = spec.get("modelSheetIds", [])
+    if (not expected or len(expected)>20 or any(type(x) is not int or x<=0 for x in expected) or
+            len(set(expected))!=len(expected) or not model_scope or
+            len(set(model_scope))!=len(model_scope) or not set(model_scope)<=set(expected)):
+        raise ValueError("Review the exact source and model sheet scopes")
+    query = spec.get("modelSnapshotQuery", "")
+    if not isinstance(query, str) or not query.lstrip().upper().startswith("EVALUATE "):
+        raise ValueError("Supply a reviewed model snapshot EVALUATE query")
+    source, published = [read_json(path) for path in paths]
+    def stamp(receipt):
+        try:
+            value = datetime.fromisoformat(receipt["checked_at_utc"].replace("Z", "+00:00"))
+            if value.tzinfo is None or value>instant:
+                raise ValueError()
+            return value
+        except (KeyError, TypeError, ValueError):
+            raise ExportError("Invalid or future-dated source verification receipt") from None
+    checked, publication_time = stamp(source), stamp(published)
+    result = {"sourceCheckedAtUtc": checked.isoformat(),
+              "publicationCheckedAtUtc": publication_time.isoformat(), "passed": False}
+    if (source.get("status")!="PASS" or source.get("target_mode")!="canonical" or
+            source.get("action")!="run" or published.get("status")!="PASS"):
+        return {**result, "reason":"Source check or publication did not pass"}
+    if checked.astimezone(ZoneInfo("America/Chicago")).date()!=instant.astimezone(ZoneInfo("America/Chicago")).date():
+        return {**result, "reason":"No source verification for today's Central date"}
+    def versions(receipt):
+        sheets = receipt.get("sheets", [])
+        if not isinstance(sheets,list) or len(sheets)!=len(expected):
+            raise ExportError("Source receipt scope is incomplete")
+        found = {}
+        for sheet in sheets:
+            sid, version = sheet.get("sheet_id"), sheet.get("version")
+            if type(sid) is not int or type(version) is not int or version<0 or sid in found:
+                raise ExportError("Source receipt has invalid or duplicate sheet versions")
+            found[sid] = version
+        if set(found)!=set(expected):
+            raise ExportError("Source receipt scope differs from the reviewed scope")
+        return found
+    source_versions, published_versions = versions(source), versions(published)
+    batch = guid(published.get("batch_id", ""), "Publication batch")
+    result.update(publicationBatchId=batch, versions={str(k):v for k,v in sorted(source_versions.items())})
+    if source_versions!=published_versions:
+        return {**result, "reason":"Changed source is not yet published"}
+    model_rows = client.query_rows(workspace,dataset,query)
+    wanted = {(sid,source_versions[sid],batch) for sid in model_scope}
+    actual = set()
+    for row in model_rows:
+        if set(row)!={"[SheetId]","[Version]","[BatchId]"}:
+            raise ExportError("Model snapshot query returned unexpected columns")
+        sid, version = row["[SheetId]"], row["[Version]"]
+        if type(sid) is not int or type(version) is not int:
+            raise ExportError("Model snapshot query returned malformed identifiers")
+        actual.add((sid,version,str(row["[BatchId]"]).lower()))
+    if len(actual)!=len(model_rows) or actual!=wanted:
+        return {**result, "reason":"Model batch/version differs from verified publication"}
+    if [read_json(path) for path in paths]!=[source,published]:
+        return {**result, "reason":"Source verification changed during the model check"}
+    return {**result, "passed":True, "reason":"Current source matches published model snapshot"}
+
+
 def check_freshness(rows, config, client, *, time_zone="America/Chicago", wait_seconds=0,
-                    poll_seconds=30, now=None, sleep=time.sleep, clock=time.monotonic):
+                    poll_seconds=30, now=None, sleep=time.sleep, clock=time.monotonic,
+                    read_json=None):
     """Read the bound models' data watermarks, never the refresh or export clock."""
     zone = ZoneInfo(time_zone)
     if time_zone != "America/Chicago":
@@ -485,6 +570,10 @@ def check_freshness(rows, config, client, *, time_zone="America/Chicago", wait_s
                      "expectedDateCentral": today.isoformat(), "timeZone": time_zone,
                      "checkedAtUtc": instant.isoformat(), "passed": data_date == today}
             evidence.append(entry)
+            if "sourceSnapshot" in rule:
+                proof = verify_source_snapshot(rule["sourceSnapshot"],client,workspace,rule["datasetId"],read_json,instant)
+                entry.update(sourceVerification=proof, passed=proof["passed"],
+                             freshnessBasis="verified_source_snapshot")
             if not entry["passed"]:
                 stale.append(entry)
         if not stale:
@@ -492,7 +581,9 @@ def check_freshness(rows, config, client, *, time_zone="America/Chicago", wait_s
         if clock() - started >= wait_seconds:
             raise StaleDataError("Freshness check blocked export: expected " + today.isoformat() +
                               " in America/Chicago; model data dates: " +
-                              ", ".join(x["dataDateCentral"] for x in stale))
+                              ", ".join(x["checkName"]+"="+x["dataDateCentral"]+
+                                        (" ("+x["sourceVerification"]["reason"]+")" if "sourceVerification" in x else "")
+                                        for x in stale))
         sleep(min(poll_seconds, max(0, wait_seconds - (clock() - started))))
 
 
@@ -523,7 +614,7 @@ def publish_batch(rows, client, store, environment="test", timeout_seconds=1200,
                 })
             if before_publish:
                 after = before_publish()
-                fields = ("reportId", "datasetId", "checkName", "dataAsOfCentral", "expectedDateCentral")
+                fields = ("reportId", "datasetId", "checkName", "dataAsOfCentral", "expectedDateCentral", "sourceVerification")
                 signature = lambda entries: [tuple(e.get(k) for k in fields) for e in entries]
                 if signature(after) != signature(freshness):
                     raise ExportError("Model data or Central business date changed during export; batch held")
@@ -582,7 +673,8 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
     if as_bool(freshness_required) or mode == "freshness":
         def guard():
             return check_freshness(rows, config, client, time_zone=freshness_timezone,
-                wait_seconds=freshness_wait_seconds, poll_seconds=freshness_poll_seconds)
+                wait_seconds=freshness_wait_seconds, poll_seconds=freshness_poll_seconds,
+                read_json=getattr(store,"read_json",None))
         try:
             freshness = guard()
         except StaleDataError as error:
