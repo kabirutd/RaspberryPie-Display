@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NB_PiSignage_Deploy — Technical Documentation</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --accent: #0f4c81;
+      --accent-soft: #eff6ff;
+      --code-bg: #0f172a;
+      --code-text: #f8fafc;
+      --badge-green-bg: #dcfce7;
+      --badge-green-text: #166534;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .container {
+      max-width: 960px;
+      margin: 32px auto;
+      padding: 0 20px;
+    }
+    .header-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 5px solid var(--accent);
+      border-radius: 10px;
+      padding: 28px 32px;
+      margin-bottom: 24px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+    .badge {
+      display: inline-block;
+      background: var(--badge-green-bg);
+      color: var(--badge-green-text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0 0 8px 0;
+      font-size: 26px;
+      color: var(--text);
+    }
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    .meta-grid {
+      display: table;
+      width: 100%;
+      margin-top: 20px;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    .meta-row { display: table-row; }
+    .meta-cell {
+      display: table-cell;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+    }
+    .meta-label {
+      font-weight: 600;
+      color: var(--muted);
+      width: 22%;
+    }
+    .section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 24px 32px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+    h2 {
+      margin-top: 0;
+      font-size: 19px;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    h3 {
+      font-size: 16px;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 14px;
+    }
+    table.data-table th, table.data-table td {
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      text-align: left;
+      vertical-align: top;
+    }
+    table.data-table th {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      background: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: #0f172a;
+    }
+    pre {
+      background: var(--code-bg);
+      color: var(--code-text);
+      padding: 16px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    pre code {
+      background: transparent;
+      color: inherit;
+      padding: 0;
+    }
+    .callout {
+      background: var(--accent-soft);
+      border-left: 4px solid var(--accent);
+      padding: 12px 16px;
+      border-radius: 6px;
+      margin: 14px 0;
+      font-size: 14px;
+    }
+    ul, ol { padding-left: 20px; }
+    li { margin-bottom: 6px; }
+    footer {
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+      margin: 24px 0 40px 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header-card">
+      <span class="badge">Production Ready &bull; Automated End-to-End</span>
+      <h1>NB_PiSignage_Deploy — Notebook Documentation</h1>
+      <p class="subtitle">Automated Microsoft Fabric PySpark/Python workflow that deploys exported Power BI report media from OneLake to PiSignage displays (<code>VinsonPi02</code>) inside <code>PL_TV_Display_Export_Parameterized</code>.</p>
+      <div class="meta-grid">
+        <div class="meta-row">
+          <div class="meta-cell meta-label">Notebook Name</div>
+          <div class="meta-cell"><code>NB_PiSignage_Deploy</code></div>
+          <div class="meta-cell meta-label">Data Pipeline</div>
+          <div class="meta-cell"><code>PL_TV_Display_Export_Parameterized</code></div>
+        </div>
+        <div class="meta-row">
+          <div class="meta-cell meta-label">Default Lakehouse</div>
+          <div class="meta-cell"><code>LH_TV_Display</code></div>
+          <div class="meta-cell meta-label">Service Account</div>
+          <div class="meta-cell"><code>vpcapi</code></div>
+        </div>
+        <div class="meta-row">
+          <div class="meta-cell meta-label">Target Group</div>
+          <div class="meta-cell"><code>PowerBI-Reports</code> (<code>6b108c9bb4cc75c23e40f11a</code>)</div>
+          <div class="meta-cell meta-label">Target Playlist</div>
+          <div class="meta-cell"><code>PowerBI-Reports-Operations</code> (20s/slide)</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>1. Pipeline Integration (<code>PL_TV_Display_Export_Parameterized</code>)</h2>
+      <p><code>NB_PiSignage_Deploy</code> is chained inside the <code>PL_TV_Display_Export_Parameterized</code> Fabric Data Pipeline directly behind the <strong>On Success</strong> completion path of <code>NB_TV_Display_Export_Parameterized</code>:</p>
+      <pre><code>[NB_TV_Display_Export_Parameterized] ──(On Success)──▶ [NB_PiSignage_Deploy (DRY_RUN = false)]
+        │                                                       │
+        ▼                                                       ▼
+Exports 4K PNGs to OneLake:                            1. Resolves newest run folder (/images)
+/Files/TV-Display/runs/&lt;run_id&gt;/images/                2. Authenticates &amp; reads live slide order
+                                                       3. Uploads timestamped assets (-YYYYMMDD-HHMMSS)
+                                                       4. Swaps playlist &amp; refreshes group manifest
+                                                       5. Deploys to VinsonPi02 &amp; deletes stale assets</code></pre>
+      <ul>
+        <li><strong>Failure Gatekeeping:</strong> If <code>NB_TV_Display_Export_Parameterized</code> fails or is interrupted, the pipeline halts before <code>NB_PiSignage_Deploy</code> runs—preventing partial or missing slides from reaching floor displays.</li>
+        <li><strong>Base Parameter Override:</strong> In the pipeline activity's <strong>Settings &rarr; Base parameters</strong>, <code>DRY_RUN</code> (<code>Bool</code>) is set to <code>false</code>, overriding the safe <code>DRY_RUN = True</code> default saved inside the notebook editor.</li>
+        <li><strong>High Concurrency Session Sharing:</strong> Both notebook activities in <code>PL_TV_Display_Export_Parameterized</code> share the same Spark session tag (<code>tv-display-sync</code>), allowing <code>NB_PiSignage_Deploy</code> to start within seconds without spinning up a second Spark cluster.</li>
+      </ul>
+      <div class="callout">
+        <strong>Why Timestamped Filenames Are Used:</strong> Raspberry Pi players cache media locally by filename inside <code>/home/pi/media/</code>. Appending an <code>America/Chicago</code> timestamp (e.g., <code>Warehouse-kpi-20261208-115921.png</code>) forces <code>VinsonPi02</code> to download fresh assets on every run while Step 8 deletes previous files from PiSignage.
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>2. Notebook Parameters (Cell 1)</h2>
+      <p>Cell 1 is toggled as a <strong>Parameter cell</strong> in Microsoft Fabric so <code>PL_TV_Display_Export_Parameterized</code> can pass runtime values dynamically:</p>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Notebook Default</th>
+            <th>Pipeline Value</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>DRY_RUN</code></td>
+            <td><code>bool</code></td>
+            <td><code>True</code></td>
+            <td><code>false</code></td>
+            <td>When <code>True</code>, executes read-only discovery, auth, and validation checks without uploading, deploying, or deleting assets.</td>
+          </tr>
+          <tr>
+            <td><code>RUN_ID</code></td>
+            <td><code>str</code></td>
+            <td><code>""</code></td>
+            <td><code>""</code> (or upstream Run ID)</td>
+            <td>Optional explicit run folder name inside <code>Files/TV-Display/runs/</code>. When blank, automatically selects the newest folder containing valid media inside <code>images/</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <h2>3. Step-by-Step Execution Lifecycle (Cell 2)</h2>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Step</th>
+            <th>Action &amp; Endpoint</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Step 1</strong></td>
+            <td>Resolve Lakehouse Run Folder</td>
+            <td>Scans <code>/lakehouse/default/Files/TV-Display/runs/&lt;run_id&gt;/images</code> (or targets <code>RUN_ID</code> directly) for supported image/video extensions (<code>.png</code>, <code>.jpg</code>, <code>.jpeg</code>, <code>.webp</code>, <code>.gif</code>, <code>.bmp</code>, <code>.mp4</code>, <code>.mov</code>, <code>.webm</code>, <code>.mkv</code>, <code>.avi</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>Step 2</strong></td>
+            <td>Authenticate<br><code>POST /api/session</code></td>
+            <td>Logs in with <code>vpcapi</code> and <code>getToken: True</code>, attaching <code>x-access-token</code> to a persistent <code>requests.Session()</code>. Blocks cleanly if OTP is triggered.</td>
+          </tr>
+          <tr>
+            <td><strong>Step 3</strong></td>
+            <td>Verify Playlist &amp; Order<br><code>GET /api/playlists/{name}</code></td>
+            <td>Reads existing assets and slide duration (<code>20s</code>). Preserves exact live slide ordering (with <code>PREFERRED_SLIDE_ORDER</code> fallback) and attaches unique <code>America/Chicago</code> timestamps.</td>
+          </tr>
+          <tr>
+            <td><strong>Step 4</strong></td>
+            <td>Verify Target Group<br><code>GET /api/groups/{id}</code></td>
+            <td>Fetches full <code>PowerBI-Reports</code> group payload so daytime (<code>PowerBI-Reports-Operations</code>, 06:00&ndash;18:00) and nighttime (<code>TV_OFF</code>) schedules remain intact.</td>
+          </tr>
+          <tr>
+            <td><strong>Step 5</strong></td>
+            <td>Upload &amp; Confirm Assets<br><code>POST /api/files</code><br><code>POST /api/postupload</code></td>
+            <td>Streams each media file with auto-detected MIME type and assigns category <code>PowerBI-Reports</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Step 6</strong></td>
+            <td>Update Playlist Assets<br><code>POST /api/playlists/{name}</code></td>
+            <td>Replaces <code>playlist_data["assets"]</code> with the newly uploaded files in exact slide sequence (Slide 1 to Slide 6) and sets <code>isVideo</code> dynamically.</td>
+          </tr>
+          <tr>
+            <td><strong>Step 7</strong></td>
+            <td>Deploy Group &amp; Manifest<br><code>GET</code> &amp; <code>POST /api/groups/{id}</code></td>
+            <td>Re-fetches the group payload after playlist update, refreshes <code>group_payload["assets"]</code> with the new filenames, and posts with <code>"deploy": True</code> so players download both the updated JSON and media files immediately.</td>
+          </tr>
+          <tr>
+            <td><strong>Step 8</strong></td>
+            <td>Clean Up Stale Assets<br><code>DELETE /api/files/{filename}</code></td>
+            <td>Removes superseded timestamped files from the PiSignage server to prevent storage bloat.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <h2>4. Enforced Slide Order</h2>
+      <ol>
+        <li><code>Warehouse-kpi</code></li>
+        <li><code>warehouse-daily-snapshot</code></li>
+        <li><code>otd-new-assembly</code></li>
+        <li><code>otd-dist-products</code></li>
+        <li><code>otd-fc-service</code></li>
+        <li><code>otd-eps</code></li>
+      </ol>
+    </div>
+
+    <div class="section">
+      <h2>5. Production Hardening &amp; Verification</h2>
+      <ul>
+        <li><strong>Secret Management:</strong> Store the <code>vpcapi</code> password in Azure Key Vault and retrieve via <code>mssparkutils.credentials.getSecret("https://&lt;vault&gt;.vault.azure.net/", "pisignage-api-password")</code>.</li>
+        <li><strong>Player Verification (<code>VinsonPi02</code>):</strong> Remote verification via the PiSignage player Terminal confirms synced files under <code>/home/pi/media/</code> and active manifest version in <code>/home/pi/media/__PowerBI-Reports-Operations.json</code>.</li>
+      </ul>
+    </div>
+
+    <div class="section">
+      <h2>6. Complete Reference Code (Cell 2)</h2>
+      <pre><code>from datetime import datetime
+import mimetypes
+import os
+import re
+from zoneinfo import ZoneInfo
+import requests
+
+if isinstance(DRY_RUN, str):
+    DRY_RUN = DRY_RUN.strip().lower() == "true"
+
+BASE_URL = "https://pisignage.com/api"
+USERNAME = "vpcapi"
+PASSWORD = "&lt;YOUR_VPCAPI_PASSWORD&gt;"  # Replace with mssparkutils.credentials.getSecret(...) in prod
+
+GROUP_NAME = "PowerBI-Reports"
+PLAYLIST_NAME = "PowerBI-Reports-Operations"
+DEFAULT_SLIDE_DURATION = 20
+
+PREFERRED_SLIDE_ORDER = [
+    "warehouse-kpi",
+    "warehouse-daily-snapshot",
+    "otd-new-assembly",
+    "otd-dist-products",
+    "otd-fc-service",
+    "otd-eps",
+]
+
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+VIDEO_EXTS = (".mp4", ".mov", ".webm", ".mkv", ".avi")
+ALLOWED_EXTS = IMAGE_EXTS + VIDEO_EXTS
+RUNS_BASE_DIR = "/lakehouse/default/Files/TV-Display/runs"
+
+def is_supported_media(filename: str) -&gt; bool:
+    return not filename.startswith(".") and filename.lower().endswith(ALLOWED_EXTS)
+
+def normalize_report_key(filename: str) -&gt; str:
+    stem = os.path.splitext(os.path.basename(filename))[0].lower()
+    return re.sub(r"-\d{8}-\d{6}$", "", stem)
+
+# 1. Resolve newest run folder containing an 'images/' subfolder
+if RUN_ID and str(RUN_ID).strip():
+    LAKEHOUSE_MEDIA_DIR = os.path.join(RUNS_BASE_DIR, str(RUN_ID).strip(), "images")
+else:
+    valid_media_dirs = [
+        os.path.join(RUNS_BASE_DIR, entry, "images")
+        for entry in os.listdir(RUNS_BASE_DIR)
+        if os.path.isdir(os.path.join(RUNS_BASE_DIR, entry, "images"))
+        and any(is_supported_media(f) for f in os.listdir(os.path.join(RUNS_BASE_DIR, entry, "images")))
+    ]
+    LAKEHOUSE_MEDIA_DIR = max(valid_media_dirs, key=os.path.getmtime)
+
+raw_files = [
+    f for f in os.listdir(LAKEHOUSE_MEDIA_DIR)
+    if is_supported_media(f) and os.path.isfile(os.path.join(LAKEHOUSE_MEDIA_DIR, f))
+]
+
+# 2. Authenticate
+session = requests.Session()
+login_resp = session.post(f"{BASE_URL}/session", json={"email": USERNAME, "password": PASSWORD, "getToken": True}, timeout=30)
+login_resp.raise_for_status()
+token = login_resp.json().get("token")
+if token:
+    session.headers.update({"x-access-token": token})
+
+# 3. Verify playlist &amp; preserve exact slide order
+pl_resp = session.get(f"{BASE_URL}/playlists/{PLAYLIST_NAME}", timeout=30)
+pl_resp.raise_for_status()
+playlist_data = pl_resp.json().get("data", {})
+old_assets = playlist_data.get("assets", [])
+old_filenames = [item.get("filename") for item in old_assets if item.get("filename")]
+existing_duration = old_assets[0].get("duration", DEFAULT_SLIDE_DURATION) if old_assets else DEFAULT_SLIDE_DURATION
+
+live_order_keys = [normalize_report_key(f) for f in old_filenames]
+order_reference = live_order_keys if live_order_keys else PREFERRED_SLIDE_ORDER
+order_rank = {key: idx for idx, key in enumerate(order_reference)}
+TARGET_FILES = sorted(raw_files, key=lambda f: (order_rank.get(normalize_report_key(f), 999), f.lower()))
+
+run_stamp = datetime.now(ZoneInfo("America/Chicago")).strftime("%Y%m%d-%H%M%S")
+planned_uploads = [
+    (f, f"{os.path.splitext(f)[0]}-{run_stamp}{os.path.splitext(f)[1].lower()}",
+     mimetypes.guess_type(f)[0] or "application/octet-stream",
+     os.path.splitext(f)[1].lower() in VIDEO_EXTS)
+    for f in TARGET_FILES
+]
+
+# 4. Verify group
+groups = session.get(f"{BASE_URL}/groups", timeout=30).json().get("data", [])
+target_group = next(g for g in groups if g.get("name") == GROUP_NAME)
+group_id = target_group["_id"]
+group_payload = session.get(f"{BASE_URL}/groups/{group_id}", timeout=30).json().get("data", target_group)
+
+if not DRY_RUN:
+    # 5. Upload &amp; postupload
+    uploaded_records, new_playlist_items = [], []
+    for local_filename, unique_upload_name, mime_type, is_video in planned_uploads:
+        with open(os.path.join(LAKEHOUSE_MEDIA_DIR, local_filename), "rb") as fp:
+            rec = session.post(f"{BASE_URL}/files", files={"assets": (unique_upload_name, fp, mime_type)}, timeout=60).json()["data"][0]
+            uploaded_records.append(rec)
+            new_playlist_items.append({
+                "filename": rec.get("name") or rec.get("filename") or unique_upload_name,
+                "duration": existing_duration,
+                "selected": True,
+                "isVideo": is_video,
+            })
+    session.post(f"{BASE_URL}/postupload", json={"files": uploaded_records, "categories": ["PowerBI-Reports"]}, timeout=30).raise_for_status()
+
+    # 6. Update playlist
+    playlist_data["assets"] = new_playlist_items
+    session.post(f"{BASE_URL}/playlists/{PLAYLIST_NAME}", json=playlist_data, timeout=30).raise_for_status()
+
+    # 7. Refresh group asset manifest &amp; deploy
+    new_assigned_filenames = [item["filename"] for item in new_playlist_items]
+    group_payload = session.get(f"{BASE_URL}/groups/{group_id}", timeout=30).json().get("data", group_payload)
+    if isinstance(group_payload.get("assets"), list):
+        kept = [a for a in group_payload["assets"] if a not in old_filenames]
+        group_payload["assets"] = kept + [f for f in new_assigned_filenames if f not in kept]
+    group_payload["deploy"] = True
+    session.post(f"{BASE_URL}/groups/{group_id}", json=group_payload, timeout=30).raise_for_status()
+
+    # 8. Delete stale files
+    for stale_file in [f for f in old_filenames if f not in new_assigned_filenames]:
+        session.delete(f"{BASE_URL}/files/{stale_file}", timeout=30)
+</code></pre>
+    </div>
+
+    <footer>
+      Vinson &bull; Data Platform - Prod &bull; Generated Documentation for <code>NB_PiSignage_Deploy</code> inside <code>PL_TV_Display_Export_Parameterized</code>
+    </footer>
+  </div>
+</body>
+</html>
