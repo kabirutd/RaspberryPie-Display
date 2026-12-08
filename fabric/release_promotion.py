@@ -4,12 +4,20 @@ Schedules and identity permissions are never copied or created here. Receipt pat
 and production model IDs remain explicit reviewed dependencies in the config.
 """
 import copy
+import base64
+import json
 from production_migration import digest, notebook_parameters, set_notebook_parameters, promote_config
 
 ENVIRONMENT_PARAMETERS = {
     'environment', 'config_workspace_id', 'config_lakehouse_id', 'config_files_path',
     'output_workspace_id', 'output_lakehouse_id', 'output_files_path',
 }
+
+
+def pipeline_definition(content):
+    """Update code only; copying optional .schedules can recreate target schedules."""
+    return {'parts':[{'path':'pipeline-content.json','payloadType':'InlineBase64',
+                      'payload':base64.b64encode(json.dumps(content).encode()).decode()}]}
 
 
 def notebook_for_target(source, values):
