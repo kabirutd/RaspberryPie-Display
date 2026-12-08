@@ -5,19 +5,29 @@
 <header><div class="eyebrow">Setup and handoff</div><h1>My request to IT</h1><p>What I need IT to set up, and what I’ll take over.</p><nav aria-label="Documentation"><a href="index.html">Overview</a><a href="it-handoff.html" aria-current="page">IT setup request</a><a href="full-setup.html">Full setup guide</a><a href="my-part.html">My part after setup</a></nav></header>
 <main>
 <article id="fabric-execution-identity-email">
-<h2>Email to IT: Fabric pipeline execution identity</h2>
+<h2>Email to IT: Fabric-DevOps-SP for the TV export</h2>
 <p class="small">Draft only; not sent. This request covers Fabric execution. The piSignage API account and OTP issue are separate. The current execution identity remains user-based until the replacement is approved, configured, and tested.</p>
 <blockquote>
-<p><strong>Subject: Fabric TV image export — non-personal execution identity</strong></p>
+<p><strong>Subject: Fabric TV export — reuse Fabric-DevOps-SP</strong></p>
 <p>Hi IT team,</p>
-<p>The Warehouse and OTD image export has been tested in dev and promoted to prod, but it still runs under my user identity. Could you approve and configure a supported non-personal identity for <code>PL_TV_Display_Export_Parameterized</code>, preferably an existing identity managed by IT, so the daily <strong>7:00 AM Central</strong> run doesn’t depend on my account?</p>
-<p>It needs access to run the Fabric notebook, query and export the Power BI reports, read the OneLake configuration and Smartsheet verification receipts, and write the PNGs to the designated image folder.</p>
-<p>Please confirm compatibility with our existing Direct Lake models and who will own the execution connection and schedule. I’ll test the setup in dev before promoting it and verifying a scheduled production run.</p>
+<p>Could we reuse <strong>Fabric-DevOps-SP</strong> for <code>PL_TV_Display_Export_Parameterized</code> so the daily <strong>7:00 AM Central</strong> run doesn’t depend on my account? It already runs other Fabric jobs and has Admin access in prod and Contributor access in dev.</p>
+<p>The extra hurdle for this pipeline is its Power BI freshness queries. Both production models use Single Sign-On, and Microsoft’s current <code>executeQueries</code> API does not support service principals with SSO-enabled models. Neither model defines RLS roles. I’ll test a supported alternative query route in dev before any production change.</p>
+<p>Please approve reuse of the identity and an IT-managed authentication method for the notebook, and confirm who will own the execution connection, schedule, and credential renewal. The existing connection named Fabric-DevOps-SP is for Azure DevOps source control; it isn’t already configured as the TV notebook’s authentication connection.</p>
+<p>Power BI supports service-principal PNG exports, and the workspace roles look sufficient for OneLake access, but I still need to test both as this identity. That includes reading the image configuration and Smartsheet receipts and writing the PNGs. I’ll keep the production models and DW_Gold unchanged and follow dev testing, promotion, and scheduled-run verification.</p>
 <p><a href="https://kabirutd.github.io/RaspberryPie-Display/dev-prod-release.html#identity">Setup details and identity handoff</a></p>
 <p>Thanks,<br>Kabir</p>
 </blockquote></article>
 
-<article id="direct-api-current"><h2>Current delivery plan — direct piSignage API</h2><p>As of December 3, 2026, I’m building delivery directly from Fabric to piSignage. Power Automate and OneDrive are no longer the selected delivery route. The earlier transfer tests and IT emails below are historical. <a href="pisignage-api-setup.html">Current API setup, dry-run status, and files</a>.</p></article>
+<article id="fabric-onedrive-email"><h2>Email to IT: approve direct Fabric-to-OneDrive delivery</h2><p class="small">Draft only; not sent. December 7, 2026. This is an approval request for an alternative delivery route; no Graph access or daily copy has been configured.</p><blockquote>
+<p><strong>Subject: Approval for Fabric to copy Power BI images to OneDrive</strong></p><p>Hi IT team,</p>
+<p>I’m looking at copying the Power BI PNGs directly from Fabric to a designated Vinson work OneDrive folder using a notebook and Microsoft Graph. This would avoid Power Automate and its Premium license for the transfer.</p>
+<p>Could you approve the destination folder and owning account, and confirm whether Fabric-DevOps-SP can be used for this? I’ll need the folder link, drive and folder IDs, approved Graph application permissions scoped to that destination, and an IT-managed way for the notebook to authenticate. Please review Selected permissions with write access to the folder rather than tenant-wide file access, and arrange the required admin consent and explicit folder grant. Fabric workspace access does not grant OneDrive access.</p>
+<p>Please also confirm who will maintain the credential or certificate, folder ownership, and failure alerts. I’m not requesting a new licensed automation user; please confirm that the chosen destination account has a provisioned, licensed work OneDrive. If we use my existing work OneDrive for the pilot, please approve that and agree on a longer-term owner.</p>
+<p>I’ll trigger the copy only after the 7 AM Central export and any freshness retries succeed, replace the existing filenames, and verify the uploads before removing any obsolete images. We’ll test one PNG in dev first, then the full batch and piSignage’s pickup of replaced files on VinsonPi02 before enabling daily delivery.</p>
+<p>The Pi and test playlist are already set up. We still need the piSignage account owner to approve and test the Microsoft 365 folder connection; copying to OneDrive alone won’t confirm that the TV updates.</p>
+<p><a href="https://kabirutd.github.io/RaspberryPie-Display/dev-prod-release.html#fabric-onedrive">Technical notes and approval checklist</a></p><p>Thanks,<br>Kabir</p>
+</blockquote></article>
+<article id="direct-api-current"><h2>Delivery options — December 7, 2026</h2><p>Direct piSignage API delivery remains blocked by unattended authentication and is disabled in production. I’m also evaluating <a href="#fabric-onedrive-email">direct Fabric-to-OneDrive delivery using Microsoft Graph</a>. This is an alternative awaiting approval and testing, not an enabled daily sync. The earlier Power Automate emails below are historical. <a href="pisignage-api-setup.html">piSignage API status</a>.</p></article>
 <article id="vpcapi-otp-email">
 <h2>Email to IT: vpcapi verification code</h2>
 <p>Current request · December 3, 2026. The earlier setup and delivery emails below are historical.</p>
