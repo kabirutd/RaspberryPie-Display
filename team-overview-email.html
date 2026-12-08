@@ -4,12 +4,12 @@
 <body>
 <header><div class="eyebrow">Team communication · December 7, 2026</div><h1>My email drafts for Ken and the team</h1><p>Playlist, daily image generation, freshness checks, and the remaining delivery work.</p><nav aria-label="Documentation"><a href="index.html">Overview</a><a href="team-overview-email.html" aria-current="page">Team email</a><a href="freshness-setup.html#daily-run-behavior">Daily export</a><a href="pisignage-api-setup.html">piSignage API</a><a href="it-handoff.html">IT requests</a></nav></header>
 <main>
-<article id="email"><h2>Choose an email draft</h2><p><a href="#short-email">Short version</a> for a quick update, or <a href="#long-email">detailed version</a> with report pages and display durations.</p><p class="small">Drafts only; neither has been sent. Playlist, player/group, and duration details reflect the last recorded verification on December 3. Export and freshness details include the verified December 7 production fix. Final playback hours and rotation order still need confirmation.</p></article>
+<article id="email"><h2>Choose an email draft</h2><p><a href="#short-email">Short version</a> for a quick update, or <a href="#long-email">detailed version</a> with report pages and display durations.</p><p class="small">Drafts only; neither has been sent. Playlist and player/group details reflect the last recorded verification on December 3. I confirmed on December 7 that each slide is set to 20 seconds. Export and freshness details include the verified December 7 production fix. Final playback hours and rotation order still need confirmation.</p></article>
 <article id="short-email"><h2>Short version</h2>
 <blockquote>
 <p><strong>Subject: Power BI TV display update</strong></p>
 <p>Hi Ken and team,</p>
-<p>The playlist we’ve been using for <strong>VinsonPi02</strong> is <strong>PowerBI-Reports-Operations</strong>, with six Warehouse and OTD report images.</p>
+<p>The playlist we’ve been using for <strong>VinsonPi02</strong> is <strong>PowerBI-Reports-Operations</strong>, with six Warehouse and OTD report images. <strong>Each slide is set to 20 seconds.</strong></p>
 <p>Fabric starts generating the images daily at <strong>7:00 AM Central</strong>; they take a few minutes to finish. The process checks freshness before publishing. Unchanged Smartsheet data can pass when today’s source check matches the published data and model. If data is late, it allows up to three additional attempts, with 15-minute waits and a <strong>9:00 AM Central cutoff</strong>. If the checks still fail, the last successful batch stays available.</p>
 <p><strong>I’m still uploading the images to piSignage manually.</strong> I’m working on API uploads, but OTP verification is blocking unattended sign-ins. The documented four-hour API token also can’t cover daily runs. I’m working with IT and piSignage support on an approved way to remove the OTP requirement for automation or use another supported sign-in method. If the API route doesn’t work out, I’ll look at other ways to automate delivery.</p>
 <p>Let me know if you’d like different pages, rotation timing, filters, or TV operating hours.</p>
@@ -22,13 +22,13 @@
 <p>Hi Ken and team,</p>
 <p>Here’s a quick overview of the Power BI display setup.</p>
 <p>The last verified setup has <strong>VinsonPi02</strong> in the <strong>PowerBI-Reports</strong> group, using the <strong>PowerBI-Reports-Operations</strong> playlist. The six configured report images are:</p>
-<div class="table-wrap"><table><thead><tr><th>Report page</th><th>Last verified display duration</th></tr></thead><tbody>
-<tr><td>Warehouse KPI Overview</td><td>15 seconds</td></tr>
-<tr><td>Warehouse Daily Snapshots</td><td>10 seconds</td></tr>
-<tr><td>OTD — New Assembly</td><td>10 seconds</td></tr>
-<tr><td>OTD — Distributed Products</td><td>10 seconds</td></tr>
-<tr><td>OTD — FC Service</td><td>10 seconds</td></tr>
-<tr><td>OTD — EPS</td><td>10 seconds</td></tr>
+<div class="table-wrap"><table><thead><tr><th>Report page</th><th>Display duration</th></tr></thead><tbody>
+<tr><td>Warehouse KPI Overview</td><td>20 seconds</td></tr>
+<tr><td>Warehouse Daily Snapshots</td><td>20 seconds</td></tr>
+<tr><td>OTD — New Assembly</td><td>20 seconds</td></tr>
+<tr><td>OTD — Distributed Products</td><td>20 seconds</td></tr>
+<tr><td>OTD — FC Service</td><td>20 seconds</td></tr>
+<tr><td>OTD — EPS</td><td>20 seconds</td></tr>
 </tbody></table></div>
 <p>Fabric starts generating the images automatically each day at <strong>7:00 AM Central</strong>. Generation and verification take a few minutes. These are daily report snapshots, so rotating through the playlist does not refresh the underlying data.</p>
 <p>Before publishing the images, the process checks that the source data is current. Unchanged Smartsheet data can pass when today’s source verification matches the published data and model. If data is late, the process allows up to three additional attempts, with 15-minute waits and a <strong>9:00 AM Central retry cutoff</strong>. If validation still fails, the last successful image batch remains available.</p>
