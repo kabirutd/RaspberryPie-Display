@@ -2,9 +2,10 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Email to Ken and the team — Power BI TV display</title><link rel="stylesheet" href="docs.css"></head>
 <body>
-<header><div class="eyebrow">Team communication · December 7, 2026</div><h1>My overview email to Ken and the team</h1><p>Playlist, daily image generation, freshness checks, and the remaining delivery work.</p><nav aria-label="Documentation"><a href="index.html">Overview</a><a href="team-overview-email.html" aria-current="page">Team email</a><a href="freshness-setup.html#daily-run-behavior">Daily export</a><a href="pisignage-api-setup.html">piSignage API</a><a href="it-handoff.html">IT requests</a></nav></header>
+<header><div class="eyebrow">Team communication · December 7, 2026</div><h1>My email drafts for Ken and the team</h1><p>Playlist, daily image generation, freshness checks, and the remaining delivery work.</p><nav aria-label="Documentation"><a href="index.html">Overview</a><a href="team-overview-email.html" aria-current="page">Team email</a><a href="freshness-setup.html#daily-run-behavior">Daily export</a><a href="pisignage-api-setup.html">piSignage API</a><a href="it-handoff.html">IT requests</a></nav></header>
 <main>
-<article id="email"><h2>Email draft</h2><p class="small">Draft only; not sent. The playlist and player details reflect the last recorded verification on December 3. The export and freshness details include the verified December 7 production fix. Final playback hours and rotation order still need confirmation.</p>
+<article id="email"><h2>Choose an email draft</h2><p><a href="#short-email">Short version</a> for a quick update, or <a href="#long-email">detailed version</a> with report pages and display durations.</p><p class="small">Drafts only; neither has been sent. Playlist, player/group, and duration details reflect the last recorded verification on December 3. Export and freshness details include the verified December 7 production fix. Final playback hours and rotation order still need confirmation.</p></article>
+<article id="short-email"><h2>Short version</h2>
 <blockquote>
 <p><strong>Subject: Power BI TV display update</strong></p>
 <p>Hi Ken and team,</p>
@@ -15,5 +16,27 @@
 <p><a href="https://kabirutd.github.io/RaspberryPie-Display/freshness-setup.html#daily-run-behavior">Setup and refresh details</a></p>
 <p>Thanks,<br>Kabir</p>
 </blockquote></article>
-</main><footer>December 7, 2026 · Email draft · Automatic piSignage delivery remains pending</footer>
+<article id="long-email"><h2>Detailed version</h2>
+<blockquote>
+<p><strong>Subject: Power BI TV display — playlist and daily updates</strong></p>
+<p>Hi Ken and team,</p>
+<p>Here’s a quick overview of the Power BI display setup.</p>
+<p>The last verified setup has <strong>VinsonPi02</strong> in the <strong>PowerBI-Reports</strong> group, using the <strong>PowerBI-Reports-Operations</strong> playlist. The six configured report images are:</p>
+<div class="table-wrap"><table><thead><tr><th>Report page</th><th>Last verified display duration</th></tr></thead><tbody>
+<tr><td>Warehouse KPI Overview</td><td>15 seconds</td></tr>
+<tr><td>Warehouse Daily Snapshots</td><td>10 seconds</td></tr>
+<tr><td>OTD — New Assembly</td><td>10 seconds</td></tr>
+<tr><td>OTD — Distributed Products</td><td>10 seconds</td></tr>
+<tr><td>OTD — FC Service</td><td>10 seconds</td></tr>
+<tr><td>OTD — EPS</td><td>10 seconds</td></tr>
+</tbody></table></div>
+<p>Fabric starts generating the images automatically each day at <strong>7:00 AM Central</strong>. Generation and verification take a few minutes. These are daily report snapshots, so rotating through the playlist does not refresh the underlying data.</p>
+<p>Before publishing the images, the process checks that the source data is current. Unchanged Smartsheet data can pass when today’s source verification matches the published data and model. If data is late, the process allows up to three additional attempts, with 15-minute waits and a <strong>9:00 AM Central retry cutoff</strong>. If validation still fails, the last successful image batch remains available.</p>
+<p><strong>Image generation is automated; uploading the images to piSignage is still a manual step.</strong> I’m working through authentication and testing for direct API delivery, so the 7:00 AM export does not yet mean the TV updates automatically.</p>
+<p>Could you confirm whether the page selection and order above work for you, whether the display durations are long enough, and whether any filters need changing? Please also confirm the preferred TV operating hours and days; I haven’t confirmed the playback schedule.</p>
+<p>I’ll manage the reports, image generation, and freshness checks, and coordinate the player setup with IT.</p>
+<p><a href="https://kabirutd.github.io/RaspberryPie-Display/freshness-setup.html#daily-run-behavior">Setup details and daily refresh behavior</a></p>
+<p>Thanks,<br>Kabir</p>
+</blockquote></article>
+</main><footer>December 7, 2026 · Short and detailed email drafts · Automatic piSignage delivery remains pending</footer>
 </body></html>
