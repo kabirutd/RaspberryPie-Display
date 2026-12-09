@@ -1,0 +1,296 @@
+"""Validated PNG delivery for NB_PiSignage_Deploy. No credentials in parameters."""
+import copy
+import hashlib
+import json
+import re
+import tempfile
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+from zoneinfo import ZoneInfo
+
+from pisignage_delivery import DeliveryError, fingerprint, group_ids, read_batch
+
+PARAMETERS = {
+    'ENABLED': True, 'DRY_RUN': True, 'ENVIRONMENT': 'test',
+    'SOURCE_WORKSPACE_ID': '', 'SOURCE_LAKEHOUSE_ID': '',
+    'SOURCE_FILES_PATH': 'Files/TV-Display', 'RUN_ID': '', 'PIPELINE_RUN_ID': '',
+    'REPORT_CONFIG_PATH': 'Files/TV-Display/config/reports.test.json',
+    'BASE_URL': 'https://pisignage.com/api', 'USERNAME': 'vpcapi',
+    'CREDENTIAL_CONNECTION_ID': '', 'PLAYLIST_NAME': '', 'GROUP_NAME': '',
+    'GROUP_ID': '', 'EXPECTED_PLAYER_NAMES_JSON': '["VinsonPi02"]',
+    'SLIDE_SECONDS': 20, 'MAX_SOURCE_AGE_HOURS': 12,
+}
+
+
+def boolean(value):
+    # Never interpret arbitrary strings as permission to perform live writes.
+    if type(value) is bool:
+        return value
+    raise ValueError('DRY_RUN must be a Boolean, not a string')
+
+
+def validate_parameters(values):
+    p = {**PARAMETERS, **values}
+    boolean(p['DRY_RUN'])
+    if p['ENVIRONMENT'] not in {'test', 'prod'}:
+        raise ValueError('ENVIRONMENT must be test or prod')
+    for key in ('SOURCE_WORKSPACE_ID', 'SOURCE_LAKEHOUSE_ID', 'CREDENTIAL_CONNECTION_ID'):
+        if not re.fullmatch(r'[a-fA-F0-9-]{36}', p[key]):
+            raise ValueError('Supply an explicit GUID for ' + key)
+    for key in ('SOURCE_FILES_PATH', 'REPORT_CONFIG_PATH'):
+        if not p[key].startswith('Files/') or any(x in p[key] for x in ('..', '\\', '?', '#')):
+            raise ValueError('Unsafe relative OneLake path: ' + key)
+    u = urlsplit(p['BASE_URL'])
+    if (u.scheme != 'https' or not (u.hostname == 'pisignage.com' or
+            (u.hostname or '').endswith('.pisignage.com')) or u.path.rstrip('/') != '/api'
+            or u.username or u.password or u.query or u.fragment or u.port):
+        raise ValueError('Use an approved HTTPS piSignage /api endpoint')
+    if not all(p[k] for k in ('USERNAME', 'PLAYLIST_NAME', 'GROUP_NAME', 'GROUP_ID')):
+        raise ValueError('Explicit API user, playlist and group name/ID are required')
+    players = json.loads(p['EXPECTED_PLAYER_NAMES_JSON'])
+    if not isinstance(players, list) or not players or not all(isinstance(x, str) and x for x in players):
+        raise ValueError('Supply explicit expected player names')
+    if len(players) != len(set(players)):
+        raise ValueError('Duplicate expected players')
+    if type(p['SLIDE_SECONDS']) is not int or not 1 <= p['SLIDE_SECONDS'] <= 3600:
+        raise ValueError('Invalid SLIDE_SECONDS')
+    if not 0 < float(p['MAX_SOURCE_AGE_HOURS']) <= 24:
+        raise ValueError('Source age must be at most 24 hours')
+    return p
+
+
+def validate_fresh_batch(manifest, report_config, p, now=None):
+    today = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo('America/Chicago')).date().isoformat()
+    if report_config.get('environment') != p['ENVIRONMENT']:
+        raise DeliveryError('Report configuration environment mismatch')
+    configured = [r['imageName'] for r in report_config['images'] if r.get('enabled', True)]
+    actual = [r['imageName'] for r in manifest['images']]
+    if len(actual) != len(configured) or set(actual) != set(configured):
+        raise DeliveryError('Batch does not contain exactly the configured images')
+    if p['PIPELINE_RUN_ID'] and manifest.get('pipelineRunId') != p['PIPELINE_RUN_ID']:
+        raise DeliveryError('Batch belongs to a different pipeline run')
+    if p['RUN_ID'] and manifest['runId'] != p['RUN_ID']:
+        raise DeliveryError('Batch ID mismatch')
+    rules = {r['name'] for r in report_config.get('freshnessChecks', [])}
+    if not rules:
+        raise DeliveryError('Freshness configuration is missing')
+    for phase in ('beforeExport', 'beforePublication'):
+        checks = manifest.get('freshness', {}).get(phase, [])
+        if (len(checks) != len(rules) or {c.get('checkName') for c in checks} != rules or
+                any(c.get('passed') is not True or c.get('expectedDateCentral') != today for c in checks)):
+            raise DeliveryError('Today’s Central freshness evidence is missing or failed: ' + phase)
+
+
+class SourceStore:
+    def __init__(self, utils, p):
+        self.utils, self.p = utils, p
+        self.item_root = f"abfss://{p['SOURCE_WORKSPACE_ID']}@onelake.dfs.fabric.microsoft.com/{p['SOURCE_LAKEHOUSE_ID']}/"
+        self.root = self.item_root + p['SOURCE_FILES_PATH'].rstrip('/')
+
+    def read_json(self, path):
+        return json.loads(self.read_bytes(path).decode('utf-8-sig'))
+
+    def read_bytes(self, path):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'payload'
+            if self.utils.fs.cp(self.root + '/' + path, target.as_uri(), False) is False:
+                raise DeliveryError('Could not read OneLake artifact')
+            if target.stat().st_size > 50 * 1024 * 1024:
+                raise DeliveryError('Artifact exceeds 50 MiB')
+            return target.read_bytes()
+
+    def optional(self, path):
+        return self.read_json(path) if self.utils.fs.exists(self.root + '/' + path) else None
+
+    def write(self, path, value):
+        self.utils.fs.mkdirs((self.root + '/' + path).rsplit('/', 1)[0])
+        if self.utils.fs.put(self.root + '/' + path, json.dumps(value), True) is False:
+            raise DeliveryError('Could not persist delivery checkpoint')
+
+    @contextmanager
+    def lock(self, key):
+        # Conditional ADLS create is atomic. No exists-then-write pseudo-lock.
+        import requests
+        folder = 'delivery/locks'
+        self.utils.fs.mkdirs(self.root + '/' + folder)
+        uri = ('https://onelake.dfs.fabric.microsoft.com/' + self.p['SOURCE_WORKSPACE_ID'] + '/' +
+               self.p['SOURCE_LAKEHOUSE_ID'] + '/' + self.p['SOURCE_FILES_PATH'].rstrip('/') + '/' + folder + '/' + key)
+        headers = {'Authorization': 'Bearer ' + self.utils.credentials.getToken('storage'),
+                   'x-ms-version': '2021-06-08', 'If-None-Match': '*'}
+        response = requests.put(uri, params={'resource': 'file'}, headers=headers, timeout=60, allow_redirects=False)
+        if response.status_code != 201 or 'if-none-match' in response.headers.get('x-ms-rejected-headers', '').lower():
+            raise DeliveryError('Exclusive delivery lock unavailable; reconcile before retrying')
+        etag = response.headers.get('ETag')
+        if not etag:
+            raise DeliveryError('Lock ETag missing; reconcile before retrying')
+        try:
+            yield
+        except Exception:
+            # A failed or ambiguous mutation keeps the lock for manual reconciliation.
+            raise
+        else:
+            release_headers = {k:v for k,v in headers.items() if k != 'If-None-Match'}
+            release_headers['If-Match'] = etag
+            release = requests.delete(uri, headers=release_headers, timeout=60, allow_redirects=False)
+            if release.status_code not in (200, 202):
+                raise DeliveryError('Delivery accepted, but lock release failed; inspect journal')
+
+
+class HostedApi:
+    def __init__(self, base, username, password, dry_run=True, session=None):
+        import requests
+        self.base, self.dry_run = base.rstrip('/'), dry_run
+        self.session = session or requests.Session()
+        data = self.call('POST', '/session', {'email':username, 'password':password, 'getToken':True}, login=True)
+        token = data.get('token') or (data.get('data') or {}).get('token')
+        if data.get('provider') == 'otp' or not isinstance(token, str) or not token:
+            raise DeliveryError('piSignage authentication requires review; no token returned (possibly OTP)')
+        self.session.headers.update({'x-access-token':token})
+
+    def call(self, method, path, body=None, *, login=False, files=None):
+        if not path.startswith('/') or path.startswith('//'):
+            raise ValueError('Invalid API path')
+        if self.dry_run and method != 'GET' and not (login and path == '/session'):
+            raise DeliveryError('DRY_RUN prohibits piSignage writes')
+        try:
+            r = self.session.request(method, self.base + path, json=body, files=files,
+                                     timeout=90, allow_redirects=False)
+        except Exception:
+            raise DeliveryError('piSignage request outcome uncertain; inspect private checkpoint') from None
+        if not 200 <= r.status_code < 300:
+            raise DeliveryError(f'piSignage {method} failed: HTTP {r.status_code}')
+        try:
+            data = r.json()
+        except ValueError:
+            raise DeliveryError('piSignage returned invalid JSON') from None
+        if not isinstance(data, dict) or data.get('success') is not True:
+            raise DeliveryError('piSignage did not confirm success')
+        return data
+
+    def get(self, path):
+        return self.call('GET', path).get('data')
+
+    def post(self, path, body):
+        return self.call('POST', path, body).get('data')
+
+
+def target_snapshot(api, p):
+    playlist = api.get('/playlists/' + quote(p['PLAYLIST_NAME'], safe=''))
+    group = api.get('/groups/' + quote(p['GROUP_ID'], safe=''))
+    if not isinstance(playlist, dict) or playlist.get('name') != p['PLAYLIST_NAME'] or not isinstance(playlist.get('assets'), list):
+        raise DeliveryError('Playlist name or response mismatch')
+    if not isinstance(group, dict) or group.get('_id') != p['GROUP_ID'] or group.get('name') != p['GROUP_NAME']:
+        raise DeliveryError('Group identity mismatch')
+    if not any(x.get('name') == p['PLAYLIST_NAME'] for x in group.get('playlists', [])):
+        raise DeliveryError('Playlist is not assigned to the configured group')
+    if group.get('includeLabel'):
+        raise DeliveryError('Label-based group expansion needs review')
+    players = []
+    for page in range(100):
+        data = api.get(f'/players?page={page}&per_page=100')
+        if not isinstance(data, dict) or not isinstance(data.get('objects'), list):
+            raise DeliveryError('Invalid player inventory')
+        players.extend(data['objects'])
+        if page + 1 >= max(int(data['pages']), 1):
+            if len(players) != int(data['count']):
+                raise DeliveryError('Incomplete player inventory')
+            break
+    else:
+        raise DeliveryError('Player inventory too large')
+    members = [x for x in players if p['GROUP_ID'] in group_ids(x)]
+    if sorted(x.get('name') for x in members) != sorted(json.loads(p['EXPECTED_PLAYER_NAMES_JSON'])):
+        raise DeliveryError('Group membership differs from the approved players')
+    groups = api.get('/groups')
+    if not isinstance(groups, list) or any(g.get('_id') != p['GROUP_ID'] and
+            any(x.get('name') == p['PLAYLIST_NAME'] for x in g.get('playlists', [])) for g in groups):
+        raise DeliveryError('Playlist is referenced by another group; review scope before deployment')
+    return playlist, group, members
+
+
+def deliver_batch(api, store, manifest, images, p):
+    playlist, group, members = target_snapshot(api, p)
+    result = {'status':'DryRunPassed', 'runId':manifest['runId'], 'imageCount':len(images),
+              'environment':p['ENVIRONMENT'], 'slideSeconds':p['SLIDE_SECONDS'],
+              'groupName':p['GROUP_NAME'], 'playlistName':p['PLAYLIST_NAME'],
+              'piSignageMutationsPerformed':False, 'playerReceiptVerified':False,
+              'playersOnline':{x['name']:bool(x.get('isConnected')) for x in members}}
+    if p['DRY_RUN']:
+        return result
+    key = hashlib.sha256((api.base + '|' + p['PLAYLIST_NAME']).encode()).hexdigest()[:24]
+    path = 'delivery/checkpoints/' + key + '/' + manifest['runId'] + '.json'
+    with store.lock(key):
+        record = store.optional(path)
+        if record:
+            if record.get('status') == 'DeploymentAccepted' and playlist['assets'] == record.get('newAssets'):
+                return {**result, 'status':'PreviouslyAccepted'}
+            raise DeliveryError('Previous attempt needs reconciliation; no automatic repeat of writes')
+        record = {'status':'Prepared', 'sourceHash':fingerprint(manifest), 'previousPlaylist':playlist,
+                  'previousGroup':group, 'runId':manifest['runId'], 'newAssets':[]}
+        store.write(path, record)
+        uploaded = []
+        for image in images:
+            tag = hashlib.sha256((manifest['runId'] + image['imageName']).encode()).hexdigest()[:24]
+            filename = 'fabric-tv-' + tag + '-' + image['sha256'][:12] + '.png'
+            record.update(status='UploadPending', pendingFilename=filename)
+            store.write(path, record)
+            data = api.call('POST', '/files', files={'assets':(filename, image['payload'], 'image/png')})
+            records = data.get('data')
+            if not isinstance(records, list) or len(records) != 1:
+                raise DeliveryError('Unexpected upload registration response')
+            assigned = records[0].get('name') or records[0].get('filename')
+            if not isinstance(assigned, str) or not assigned.startswith('fabric-tv-') or not re.fullmatch(r'[A-Za-z0-9._-]+\.png', assigned):
+                raise DeliveryError('Unexpected assigned asset name')
+            if int(records[0].get('size', -1)) != len(image['payload']):
+                raise DeliveryError('Upload size mismatch')
+            uploaded.extend(records)
+            record['newAssets'].append({'filename':assigned, 'duration':p['SLIDE_SECONDS'], 'selected':True, 'isVideo':False})
+            record['status'] = 'Uploaded';store.write(path, record)
+        api.post('/postupload', {'files':uploaded, 'categories':[p['GROUP_NAME']]})
+        current_playlist, current_group, _ = target_snapshot(api, p)
+        if fingerprint(current_playlist) != fingerprint(playlist) or current_group.get('playlists') != group.get('playlists'):
+            raise DeliveryError('Playlist or group schedule changed during upload')
+        replacement = copy.deepcopy(playlist);replacement['assets'] = record['newAssets']
+        record['status'] = 'PlaylistUpdatePending';store.write(path, record)
+        api.post('/playlists/' + quote(p['PLAYLIST_NAME'], safe=''), replacement)
+        saved = api.get('/playlists/' + quote(p['PLAYLIST_NAME'], safe=''))
+        if saved.get('assets') != replacement['assets']:
+            raise DeliveryError('Playlist read-back mismatch; deployment held')
+        deployment = copy.deepcopy(current_group)
+        if isinstance(deployment.get('assets'), list):
+            deployment['assets'] = list(dict.fromkeys(deployment['assets'] + [a['filename'] for a in record['newAssets']]))
+        deployment['deploy'] = True
+        record['status'] = 'DeployPending';store.write(path, record)
+        api.post('/groups/' + quote(p['GROUP_ID'], safe=''), deployment)
+        saved_group = api.get('/groups/' + quote(p['GROUP_ID'], safe=''))
+        if saved_group.get('playlists') != group.get('playlists'):
+            raise DeliveryError('Group schedule read-back mismatch; inspect private backup')
+        record.update(status='DeploymentAccepted', acceptedAtUtc=datetime.now(timezone.utc).isoformat())
+        store.write(path, record)
+    return {**result, 'status':'DeploymentAccepted', 'piSignageMutationsPerformed':True}
+
+
+def run_deployment(utils, values):
+    if type(values.get('ENABLED', True)) is not bool:
+        raise ValueError('ENABLED must be a Boolean')
+    if not values.get('ENABLED', True):
+        return {'status':'Disabled', 'piSignageMutationsPerformed':False}
+    p = validate_parameters(values)
+    store = SourceStore(utils, p)
+    manifest, images = read_batch(store, p['RUN_ID'], environment=p['ENVIRONMENT'], max_age_hours=float(p['MAX_SOURCE_AGE_HOURS']))
+    config_path = store.item_root + p['REPORT_CONFIG_PATH']
+    with tempfile.TemporaryDirectory() as directory:
+        f = Path(directory)/'config.json';utils.fs.cp(config_path, f.as_uri(), False)
+        config = json.loads(f.read_text(encoding='utf-8-sig'))
+    validate_fresh_batch(manifest, config, p)
+    connection = utils.connections.getCredential(p['CREDENTIAL_CONNECTION_ID'])
+    credential = connection['credential']
+    credential = json.loads(credential) if isinstance(credential, str) else credential
+    fields = {x['name'].lower():x['value'] for x in credential['credentialData']}
+    if fields.get('username') != p['USERNAME'] or not fields.get('password'):
+        raise DeliveryError('Connection username/password does not match the configured API account')
+    api = HostedApi(p['BASE_URL'], p['USERNAME'], fields['password'], p['DRY_RUN'])
+    result = deliver_batch(api, store, manifest, images, p)
+    store.write('delivery/results/' + manifest['runId'] + ('.dry-run.json' if p['DRY_RUN'] else '.live.json'), result)
+    return result

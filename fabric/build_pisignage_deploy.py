@@ -1,0 +1,112 @@
+"""Build the parameterized deployment notebook and wire an existing export pipeline.
+
+No cloud calls, credentials, or schedules are created by this module.
+"""
+import base64
+import copy
+import json
+from pathlib import Path
+from pisignage_deploy import PARAMETERS
+
+HERE = Path(__file__).resolve().parent
+EXPORT = 'Export_Report_Images_To_OneLake'
+DELIVERY = 'NB_PiSignage_Deploy'
+
+
+def notebook(parameters):
+    values = {**PARAMETERS, **parameters}
+    def cell(source, tags=None):
+        return {'cell_type':'code', 'metadata':{'tags':tags or []}, 'source':source.splitlines(True),
+                'execution_count':None, 'outputs':[]}
+    dependency = (HERE/'pisignage_delivery.py').read_text(encoding='utf-8-sig')
+    runtime = (HERE/'pisignage_deploy.py').read_text(encoding='utf-8-sig')
+    return {'nbformat':4, 'nbformat_minor':5,
+            'metadata':{'kernelspec':{'name':'synapse_pyspark','display_name':'Synapse PySpark'},
+                        'language_info':{'name':'python'}},
+            'cells':[
+                {'cell_type':'markdown','metadata':{},'source':['# piSignage deployment\n',
+                 'Explicit environment and OneLake paths; validated batches only.\n',
+                 'DRY_RUN is Boolean. Passwords come from the approved Fabric connection.\n',
+                 'Previous assets are retained; ambiguous writes require reconciliation.\n']},
+                cell(''.join(f'{k} = {v!r}\n' for k,v in values.items()), ['parameters']),
+                cell('import sys, types\n_delivery_dependency = types.ModuleType("pisignage_delivery")\n'
+                     + 'exec('+repr(dependency)+', _delivery_dependency.__dict__)\n'
+                     + 'sys.modules["pisignage_delivery"] = _delivery_dependency\n'),
+                cell(runtime),
+                cell('import notebookutils\nresult = run_deployment(notebookutils, {k: globals()[k] for k in PARAMETERS})\n'
+                     + 'print(json.dumps(result))\nnotebookutils.notebook.exit(json.dumps(result))\n')]}
+
+
+def pipeline(content, notebook_id, workspace_id, target, email_template, email_pipeline_id):
+    result = copy.deepcopy(content)
+    props = result['properties']
+    # Updating our tracked activities is repeatable; leave unrelated activities untouched.
+    own = {DELIVERY} | {f'{kind}_{who}' for kind in ('Export_Failed','Delivery_Failed') for who in ('Watchdog','Kabir','Propagate')}
+    activities = props['activities'] = [a for a in props['activities'] if a['name'] not in own]
+    if len([a for a in activities if a['name']==EXPORT]) != 1:
+        raise ValueError('Expected exactly one export activity')
+    props['concurrency'] = 1
+    params = props.setdefault('parameters',{})
+    for k in ('freshness_required','freshness_retry_enabled'):
+        params[k]['defaultValue'] = 'true'
+    additions = {
+        'pisignage_dry_run':('Bool',True), 'pisignage_enabled':('Bool',True),
+        'pisignage_base_url':('String',target['BASE_URL']), 'pisignage_username':('String',target['USERNAME']),
+        'pisignage_connection_id':('String',target['CREDENTIAL_CONNECTION_ID']),
+        'pisignage_playlist':('String',target['PLAYLIST_NAME']), 'pisignage_group':('String',target['GROUP_NAME']),
+        'pisignage_group_id':('String',target['GROUP_ID']),
+        'pisignage_players_json':('String',target['EXPECTED_PLAYER_NAMES_JSON']),
+        'pisignage_slide_seconds':('Int',20), 'pisignage_max_age_hours':('Int',12),
+        'failure_watchdog_email':('String','FabricWatchdog@vinsonprocess.com'),
+        'failure_owner_email':('String','mohammad.kabir@vinsonprocess.com'),
+    }
+    for name,(kind,value) in additions.items():
+        params[name] = {'type':kind,'defaultValue':value}
+    def expression(value, kind='string'):
+        return {'value':{'value':value,'type':'Expression'},'type':kind}
+    mapping = {
+        'ENABLED':expression("@and(equals(pipeline().parameters.mode,'export'),pipeline().parameters.pisignage_enabled)",'bool'),
+        'DRY_RUN':expression('@pipeline().parameters.pisignage_dry_run','bool'),
+        'ENVIRONMENT':expression('@pipeline().parameters.environment'),
+        'SOURCE_WORKSPACE_ID':expression('@pipeline().parameters.output_workspace_id'),
+        'SOURCE_LAKEHOUSE_ID':expression('@pipeline().parameters.output_lakehouse_id'),
+        'SOURCE_FILES_PATH':expression('@pipeline().parameters.output_files_path'),
+        'REPORT_CONFIG_PATH':expression('@pipeline().parameters.config_files_path'),
+        'RUN_ID':expression("@if(equals(pipeline().parameters.mode,'export'),string(json(activity('"+EXPORT+"').output.result.exitValue).runId),'')"),
+        'PIPELINE_RUN_ID':expression('@pipeline().RunId'),
+    }
+    aliases={'BASE_URL':'base_url','USERNAME':'username','CREDENTIAL_CONNECTION_ID':'connection_id',
+             'PLAYLIST_NAME':'playlist','GROUP_NAME':'group','GROUP_ID':'group_id',
+             'EXPECTED_PLAYER_NAMES_JSON':'players_json','SLIDE_SECONDS':'slide_seconds','MAX_SOURCE_AGE_HOURS':'max_age_hours'}
+    for key,suffix in aliases.items():
+        mapping[key]=expression('@pipeline().parameters.pisignage_'+suffix,'int' if key in {'SLIDE_SECONDS','MAX_SOURCE_AGE_HOURS'} else 'string')
+    activities.append({'name':DELIVERY,'type':'TridentNotebook',
+        'dependsOn':[{'activity':EXPORT,'dependencyConditions':['Succeeded']}],
+        'policy':{'timeout':'0.01:00:00','retry':0,'retryIntervalInSeconds':60,'secureInput':True,'secureOutput':True},
+        'typeProperties':{'workspaceId':workspace_id,'notebookId':notebook_id,'parameters':mapping}})
+    # Each failure path sends to the existing single-recipient mail pipeline twice.
+    # Completed dependencies let the second recipient run even if the first send fails.
+    # Final Fail preserves the pipeline's Failed status after successful alert handling.
+    for kind,source in [('Export_Failed',EXPORT),('Delivery_Failed',DELIVERY)]:
+        previous = source
+        for index,(who,address) in enumerate([('Watchdog','FabricWatchdog@vinsonprocess.com'),('Kabir','mohammad.kabir@vinsonprocess.com')]):
+            alert=copy.deepcopy(email_template)
+            alert['name']=kind+'_'+who
+            alert['dependsOn']=[{'activity':previous,'dependencyConditions':['Failed' if index==0 else 'Completed']}]
+            alert['policy'].update(retry=0,secureInput=True,secureOutput=True)
+            tp=alert['typeProperties'];tp.update(workspaceId=workspace_id,pipelineId=email_pipeline_id,waitOnCompletion=True)
+            tp['parameters']={
+                'ToEmail':{'type':'Expression','value':'@pipeline().parameters.' + ('failure_watchdog_email' if who=='Watchdog' else 'failure_owner_email')},
+                'Subject':{'type':'Expression','value':"@concat('[TV export ',pipeline().parameters.environment,'] "+source+" failed')"},
+                'HtmlBody':{'type':'Expression','value':"<h2>TV display pipeline failed</h2><p>Environment: @{pipeline().parameters.environment}</p><p>Activity: "+source+"</p><p>Pipeline run: @{pipeline().RunId}</p><p>Central time: @{convertTimeZone(utcNow(),'UTC','Central Standard Time')}</p><p><a href='https://app.fabric.microsoft.com/groups/"+workspace_id+"/pipelines/@{pipeline().Pipeline}/monitoring'>Open pipeline monitoring</a></p><p>Export: final failure after configured retries. Delivery: automatic mutation retries are disabled; inspect the private checkpoint before rerunning.</p><p>Previous image assets are retained. If delivery failed after playlist update, the playlist or deployment may need reconciliation; do not assume rollback occurred. Error details are available in the secured run log.</p>"}}
+            activities.append(alert);previous=alert['name']
+        activities.append({'name':kind+'_Propagate','type':'Fail',
+            'dependsOn':[{'activity':previous,'dependencyConditions':['Completed']}],
+            'typeProperties':{'errorCode':'TV_DISPLAY_'+kind.upper(),
+                              'message':'TV display activity failed; inspect secured run logs and notification activity results.'}})
+    return result
+
+
+def definition(nb):
+    return {'format':'ipynb','parts':[{'path':'notebook-content.ipynb','payloadType':'InlineBase64',
+           'payload':base64.b64encode(json.dumps(nb).encode()).decode()}]}
