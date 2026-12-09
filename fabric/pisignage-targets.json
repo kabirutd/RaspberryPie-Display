@@ -1,0 +1,37 @@
+{
+  "description": "Reviewed TV delivery profiles. Credential references identify existing notebook bindings; they are not passwords. Apply explicitly and validate read-back; environment alone does not remap a deployment.",
+  "test": {
+    "ENVIRONMENT": "test",
+    "SOURCE_WORKSPACE_ID": "6b0aa155-8df2-4c63-b7f5-4480e7126d9b",
+    "SOURCE_LAKEHOUSE_ID": "8c4f1204-7d92-4e8c-a705-7283a4be4bb5",
+    "SOURCE_FILES_PATH": "Files/TV-Display",
+    "REPORT_CONFIG_PATH": "Files/TV-Display/config/reports.test.json",
+    "CREDENTIAL_CONNECTION_ID": "34b58128-3c4b-4f1a-b65a-4cbc70ece4fb",
+    "BASE_URL": "https://vinsonpi.pisignage.com/api",
+    "USERNAME": "vpcapi",
+    "PLAYLIST_NAME": "PowerBI-Reports-Operations-Pi02",
+    "GROUP_NAME": "PowerBI-Reports",
+    "GROUP_ID": "6b108c9bb4cc75c23e40f11a",
+    "EXPECTED_PLAYER_NAMES_JSON": "[\"VinsonPi02\"]",
+    "DEPLOY_GROUP": false,
+    "ALLOWED_PLAYLIST_GROUP_IDS_JSON": "[]",
+    "STATE_FILES_PATH": "Files/TV-Display"
+  },
+  "prod": {
+    "ENVIRONMENT": "prod",
+    "SOURCE_WORKSPACE_ID": "1c4fa557-f851-45a5-9cb1-9265902af95a",
+    "SOURCE_LAKEHOUSE_ID": "0aa31311-c887-4f14-9a9a-dbc1b2830c16",
+    "SOURCE_FILES_PATH": "Files/TV-Display",
+    "REPORT_CONFIG_PATH": "Files/TV-Display/config/reports.prod.json",
+    "CREDENTIAL_CONNECTION_ID": "c10e164d-c6e9-4717-a53a-bc352a153f89",
+    "BASE_URL": "https://vinsonpi.pisignage.com/api",
+    "USERNAME": "vpcapi",
+    "PLAYLIST_NAME": "PowerBI-Reports-Operations",
+    "GROUP_NAME": "PowerBI-Reports",
+    "GROUP_ID": "6b108c9bb4cc75c23e40f11a",
+    "EXPECTED_PLAYER_NAMES_JSON": "[\"VinsonPi02\"]",
+    "DEPLOY_GROUP": true,
+    "ALLOWED_PLAYLIST_GROUP_IDS_JSON": "[\"6b108c9bb4cc75c23e40f11a\", \"654404811040905562af46f1\"]",
+    "STATE_FILES_PATH": "Files/TV-Display"
+  }
+}

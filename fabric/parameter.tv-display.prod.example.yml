@@ -21,3 +21,14 @@ find_replace:
 # Actual notebook-local credential reference differs from Manage connections ID.
 # Deploy SQL objects: false. Do not build/extract DW_Gold.zip or publish a DACPAC.
 # Do not run the shared broad publish/unpublish workflow for a TV-only release.
+# December 9: these two replacements alone are NOT a complete TV promotion.
+# Apply the reviewed prod profile in pisignage-targets.json to the notebook and
+# build_pisignage_deploy.pipeline(), then validate_production_mapping() with the
+# complete resource map and piSignageTarget before publishing/read-back.
+# In particular dev stages an UNASSIGNED pilot playlist (DEPLOY_GROUP=false),
+# whereas prod deploys Operations to PowerBI-Reports / VinsonPi02 (true).
+# Keep pisignage_players_json a String containing JSON text, not a JSON array;
+# the notebook activity must retain its explicit @string(...) conversion.
+# Preserve the existing shared default-group assignment; whitelist it explicitly.
+# Cleanup: pipeline Bool enabled, Int keep=2, Int max=50; standalone dry-run default.
+# Never publish an unmapped dev notebook directly through the broad shared CI job.
