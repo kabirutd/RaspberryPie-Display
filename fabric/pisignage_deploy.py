@@ -177,7 +177,9 @@ class HostedApi:
             data = r.json()
         except ValueError:
             raise DeliveryError('piSignage returned invalid JSON') from None
-        if not isinstance(data, dict) or data.get('success') is not True:
+        # SessionInfo has token/userInfo, unlike the success/data envelope used by other APIs.
+        if (not isinstance(data, dict) or data.get('success') is False or
+                (not login and data.get('success') is not True)):
             raise DeliveryError('piSignage did not confirm success')
         return data
 

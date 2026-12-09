@@ -40,3 +40,43 @@ def require_delivery_acceptance(record):
     if not record.get('pipelineRunIds') or not record.get('codeHash'):
         raise ValueError('Missing private acceptance evidence')
     return copy.deepcopy(record)
+
+
+def validate_production_mapping(nb, pipeline, config, mapping):
+    """Fail closed on unintended dev references in deployed parameters/configuration."""
+    params=notebook_parameters(nb)
+    props=pipeline['properties']
+    defaults={k:v.get('defaultValue') for k,v in props['parameters'].items()}
+    required={'workspaceId','lakehouseId','exportNotebookId','deliveryNotebookId','emailPipelineId',
+              'credentialConnectionId','reportIds','modelIds','forbiddenDevIds'}
+    if not required.issubset(mapping):raise ValueError('Incomplete reviewed production mapping')
+    expected={
+        'environment':'prod','config_workspace_id':mapping['workspaceId'],
+        'config_lakehouse_id':mapping['lakehouseId'],'config_files_path':'Files/TV-Display/config/reports.prod.json',
+        'output_workspace_id':mapping['workspaceId'],'output_lakehouse_id':mapping['lakehouseId'],
+        'pisignage_connection_id':mapping['credentialConnectionId'],
+        'freshness_required':'true','freshness_retry_enabled':'true',
+    }
+    if any(defaults.get(k)!=v for k,v in expected.items()):
+        raise ValueError('Production pipeline defaults do not match reviewed mappings')
+    if params.get('ENVIRONMENT')!='prod' or params.get('SOURCE_WORKSPACE_ID')!=mapping['workspaceId'] or params.get('SOURCE_LAKEHOUSE_ID')!=mapping['lakehouseId'] or params.get('CREDENTIAL_CONNECTION_ID')!=mapping['credentialConnectionId']:
+        raise ValueError('Production notebook parameters do not match reviewed mappings')
+    if config.get('environment')!='prod':raise ValueError('Production report configuration expected')
+    if {r['reportId'] for r in config['images']}!=set(mapping['reportIds']):
+        raise ValueError('Unexpected production reports')
+    if any(r.get('workspaceId')!=mapping['workspaceId'] for r in config['images']):
+        raise ValueError('Unexpected report workspace')
+    if any(r.get('datasetWorkspaceId')!=mapping['workspaceId'] or r.get('datasetId') not in mapping['modelIds'] for r in config.get('freshnessChecks',[])):
+        raise ValueError('Unexpected model dependency')
+    for activity in props['activities']:
+        tp=activity.get('typeProperties',{})
+        if activity['type']=='TridentNotebook':
+            expected_id=mapping['deliveryNotebookId'] if activity['name']=='NB_PiSignage_Deploy' else mapping['exportNotebookId']
+            if tp.get('workspaceId')!=mapping['workspaceId'] or tp.get('notebookId')!=expected_id:
+                raise ValueError('Notebook activity has an unmapped reference')
+        if activity['type']=='InvokePipeline' and (tp.get('workspaceId')!=mapping['workspaceId'] or tp.get('pipelineId')!=mapping['emailPipelineId']):
+            raise ValueError('Email pipeline has an unmapped reference')
+    payload=json.dumps({'notebookParameters':params,'pipeline':pipeline,'config':config})
+    if any(value and value in payload for value in mapping['forbiddenDevIds']):
+        raise ValueError('A dev resource ID remains in production parameters/configuration')
+    return True

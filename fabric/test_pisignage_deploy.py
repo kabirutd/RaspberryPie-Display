@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from pisignage_deploy import (DeliveryError, PARAMETERS, boolean, deliver_batch,
-    validate_fresh_batch, validate_parameters, run_deployment)
+    validate_fresh_batch, validate_parameters, run_deployment, HostedApi)
 from build_pisignage_deploy import pipeline, notebook, definition
 from pisignage_promotion import code_hash, map_notebook, require_delivery_acceptance
 
@@ -57,6 +57,15 @@ class Api:
 
 
 class Tests(unittest.TestCase):
+    def test_documented_session_info_without_success_flag(self):
+        class Response:
+            status_code=200
+            def json(self):return {'token':'test-token','userInfo':{'username':'test'}}
+        class Session:
+            headers={}
+            def request(self,*args,**kwargs):return Response()
+        client=HostedApi('https://pisignage.com/api','test','test',session=Session())
+        self.assertEqual(client.session.headers['x-access-token'],'test-token')
     def test_boolean_rejects_string(self):
         for value in ['false','true',0,1,None]:
             with self.assertRaises(ValueError):boolean(value)
