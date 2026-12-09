@@ -8,6 +8,7 @@ ALLOWED_MAPPING = {
     'ENVIRONMENT','SOURCE_WORKSPACE_ID','SOURCE_LAKEHOUSE_ID','SOURCE_FILES_PATH',
     'REPORT_CONFIG_PATH','BASE_URL','USERNAME','CREDENTIAL_CONNECTION_ID',
     'PLAYLIST_NAME','GROUP_NAME','GROUP_ID','EXPECTED_PLAYER_NAMES_JSON',
+    'DEPLOY_GROUP','ALLOWED_PLAYLIST_GROUP_IDS_JSON','STATE_FILES_PATH',
 }
 
 
@@ -61,6 +62,14 @@ def validate_production_mapping(nb, pipeline, config, mapping):
         raise ValueError('Production pipeline defaults do not match reviewed mappings')
     if params.get('ENVIRONMENT')!='prod' or params.get('SOURCE_WORKSPACE_ID')!=mapping['workspaceId'] or params.get('SOURCE_LAKEHOUSE_ID')!=mapping['lakehouseId'] or params.get('CREDENTIAL_CONNECTION_ID')!=mapping['credentialConnectionId']:
         raise ValueError('Production notebook parameters do not match reviewed mappings')
+    if 'piSignageTarget' in mapping:
+        target=mapping['piSignageTarget']
+        for notebook_key,pipeline_key in [('PLAYLIST_NAME','pisignage_playlist'),('GROUP_NAME','pisignage_group'),('GROUP_ID','pisignage_group_id'),('EXPECTED_PLAYER_NAMES_JSON','pisignage_players_json')]:
+            if params.get(notebook_key)!=target[notebook_key] or defaults.get(pipeline_key)!=target[notebook_key]:
+                raise ValueError('Production piSignage target mapping mismatch')
+        if defaults.get('pisignage_deploy_group') is not True or defaults.get('pisignage_cleanup_enabled') is not True:
+            raise ValueError('Production deployment and protected cleanup must be enabled')
+        if defaults.get('pisignage_cleanup_keep_batches')!=2:raise ValueError('Production must retain two good batches')
     if config.get('environment')!='prod':raise ValueError('Production report configuration expected')
     if {r['reportId'] for r in config['images']}!=set(mapping['reportIds']):
         raise ValueError('Unexpected production reports')

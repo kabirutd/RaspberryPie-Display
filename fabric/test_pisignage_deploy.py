@@ -89,6 +89,17 @@ class Tests(unittest.TestCase):
     def test_boolean_rejects_string(self):
         for value in ['false','true',0,1,None]:
             with self.assertRaises(ValueError):boolean(value)
+    def test_roster_must_be_string_not_array(self):
+        p,_,_,_=fixture();p['EXPECTED_PLAYER_NAMES_JSON']=['VinsonPi02']
+        with self.assertRaises(ValueError):validate_parameters(p)
+    def test_unassigned_staging_playlist_does_not_deploy_group(self):
+        p,m,c,images=fixture();p.update(DRY_RUN=False,DEPLOY_GROUP=False)
+        api=Api();api.group['playlists']=[{'name':'Production'}]
+        result=deliver_batch(api,Store(),m,images,p)
+        self.assertEqual(result['status'],'PlaylistAccepted');self.assertNotIn('/groups/g1',api.mutations)
+    def test_staging_rejects_active_playlist(self):
+        p,m,c,images=fixture();p['DEPLOY_GROUP']=False
+        with self.assertRaises(DeliveryError):deliver_batch(Api(),Store(),m,images,p)
     def test_explicit_parameters(self):
         p,_,_,_=fixture();self.assertEqual(validate_parameters(p)['SLIDE_SECONDS'],20)
         p['SOURCE_LAKEHOUSE_ID']=''
@@ -153,6 +164,9 @@ class Tests(unittest.TestCase):
         props=out['properties'];activity=next(a for a in props['activities'] if a['name']=='NB_PiSignage_Deploy')
         self.assertEqual(props['parameters']['pisignage_dry_run']['type'],'Bool')
         self.assertEqual(activity['typeProperties']['parameters']['DRY_RUN']['type'],'bool')
+        self.assertEqual(activity['typeProperties']['parameters']['EXPECTED_PLAYER_NAMES_JSON']['value']['value'],
+                         '@string(pipeline().parameters.pisignage_players_json)')
+        self.assertIs(props['parameters']['pisignage_cleanup_enabled']['defaultValue'],True)
         self.assertIn('.runId',activity['typeProperties']['parameters']['RUN_ID']['value']['value'])
         self.assertEqual(activity['dependsOn'][0]['dependencyConditions'],['Succeeded'])
         self.assertEqual(sum(a['type']=='Fail' for a in props['activities']),2)

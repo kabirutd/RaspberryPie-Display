@@ -20,6 +20,7 @@ def notebook(parameters):
                 'execution_count':None, 'outputs':[]}
     dependency = (HERE/'pisignage_delivery.py').read_text(encoding='utf-8-sig')
     runtime = (HERE/'pisignage_deploy.py').read_text(encoding='utf-8-sig')
+    cleanup = (HERE/'pisignage_cleanup.py').read_text(encoding='utf-8-sig')
     return {'nbformat':4, 'nbformat_minor':5,
             'metadata':{'kernelspec':{'name':'synapse_pyspark','display_name':'Synapse PySpark'},
                         'language_info':{'name':'python'}},
@@ -27,11 +28,14 @@ def notebook(parameters):
                 {'cell_type':'markdown','metadata':{},'source':['# piSignage deployment\n',
                  'Explicit environment and OneLake paths; validated batches only.\n',
                  'DRY_RUN is Boolean. Passwords come from the approved Fabric connection.\n',
-                 'Previous assets are retained; ambiguous writes require reconciliation.\n']},
+                 'Cleanup keeps two accepted batches and verified recovery PNGs; uncertain writes require reconciliation.\n']},
                 cell(''.join(f'{k} = {v!r}\n' for k,v in values.items()), ['parameters']),
                 cell('import sys, types\n_delivery_dependency = types.ModuleType("pisignage_delivery")\n'
                      + 'exec('+repr(dependency)+', _delivery_dependency.__dict__)\n'
-                     + 'sys.modules["pisignage_delivery"] = _delivery_dependency\n'),
+                     + 'sys.modules["pisignage_delivery"] = _delivery_dependency\n'
+                     + '_cleanup_dependency = types.ModuleType("pisignage_cleanup")\n'
+                     + 'exec('+repr(cleanup)+', _cleanup_dependency.__dict__)\n'
+                     + 'sys.modules["pisignage_cleanup"] = _cleanup_dependency\n'),
                 cell(runtime),
                 cell('import notebookutils\nresult = run_deployment(notebookutils, {k: globals()[k] for k in PARAMETERS})\n'
                      + 'print(json.dumps(result))\nnotebookutils.notebook.exit(json.dumps(result))\n')]}
@@ -57,6 +61,11 @@ def pipeline(content, notebook_id, workspace_id, target, email_template, email_p
         'pisignage_group_id':('String',target['GROUP_ID']),
         'pisignage_players_json':('String',target['EXPECTED_PLAYER_NAMES_JSON']),
         'pisignage_slide_seconds':('Int',20), 'pisignage_max_age_hours':('Int',12),
+        'pisignage_deploy_group':('Bool',target.get('DEPLOY_GROUP',True)),
+        'pisignage_allowed_group_ids_json':('String',target.get('ALLOWED_PLAYLIST_GROUP_IDS_JSON','[]')),
+        'pisignage_state_files_path':('String',target.get('STATE_FILES_PATH','Files/TV-Display')),
+        'pisignage_cleanup_enabled':('Bool',True), 'pisignage_cleanup_keep_batches':('Int',2),
+        'pisignage_cleanup_max_delete_files':('Int',50),
         'failure_watchdog_email':('String','FabricWatchdog@vinsonprocess.com'),
         'failure_owner_email':('String','mohammad.kabir@vinsonprocess.com'),
     }
@@ -74,12 +83,19 @@ def pipeline(content, notebook_id, workspace_id, target, email_template, email_p
         'REPORT_CONFIG_PATH':expression('@pipeline().parameters.config_files_path'),
         'RUN_ID':expression("@if(equals(pipeline().parameters.mode,'export'),string(json(activity('"+EXPORT+"').output.result.exitValue).runId),'')"),
         'PIPELINE_RUN_ID':expression('@pipeline().RunId'),
+        'DEPLOY_GROUP':expression('@pipeline().parameters.pisignage_deploy_group','bool'),
+        'CLEANUP_ENABLED':expression('@pipeline().parameters.pisignage_cleanup_enabled','bool'),
+        'CLEANUP_KEEP_BATCHES':expression('@pipeline().parameters.pisignage_cleanup_keep_batches','int'),
+        'CLEANUP_MAX_DELETE_FILES':expression('@pipeline().parameters.pisignage_cleanup_max_delete_files','int'),
+        'STATE_FILES_PATH':expression('@string(pipeline().parameters.pisignage_state_files_path)'),
+        'ALLOWED_PLAYLIST_GROUP_IDS_JSON':expression('@string(pipeline().parameters.pisignage_allowed_group_ids_json)'),
     }
     aliases={'BASE_URL':'base_url','USERNAME':'username','CREDENTIAL_CONNECTION_ID':'connection_id',
              'PLAYLIST_NAME':'playlist','GROUP_NAME':'group','GROUP_ID':'group_id',
              'EXPECTED_PLAYER_NAMES_JSON':'players_json','SLIDE_SECONDS':'slide_seconds','MAX_SOURCE_AGE_HOURS':'max_age_hours'}
     for key,suffix in aliases.items():
-        mapping[key]=expression('@pipeline().parameters.pisignage_'+suffix,'int' if key in {'SLIDE_SECONDS','MAX_SOURCE_AGE_HOURS'} else 'string')
+        numeric=key in {'SLIDE_SECONDS','MAX_SOURCE_AGE_HOURS'}
+        mapping[key]=expression(('@int(' if numeric else '@string(')+'pipeline().parameters.pisignage_'+suffix+')','int' if numeric else 'string')
     activities.append({'name':DELIVERY,'type':'TridentNotebook',
         'dependsOn':[{'activity':EXPORT,'dependencyConditions':['Succeeded']}],
         'policy':{'timeout':'0.01:00:00','retry':0,'retryIntervalInSeconds':60,'secureInput':True,'secureOutput':True},

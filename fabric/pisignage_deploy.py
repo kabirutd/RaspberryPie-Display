@@ -12,6 +12,7 @@ from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
 from pisignage_delivery import DeliveryError, fingerprint, group_ids, read_batch
+from pisignage_cleanup import cleanup_after_delivery, register_batch
 
 PARAMETERS = {
     'ENABLED': True, 'DRY_RUN': True, 'ENVIRONMENT': 'test',
@@ -22,6 +23,9 @@ PARAMETERS = {
     'CREDENTIAL_CONNECTION_ID': '', 'PLAYLIST_NAME': '', 'GROUP_NAME': '',
     'GROUP_ID': '', 'EXPECTED_PLAYER_NAMES_JSON': '["VinsonPi02"]',
     'SLIDE_SECONDS': 20, 'MAX_SOURCE_AGE_HOURS': 12,
+    'DEPLOY_GROUP': True, 'ALLOWED_PLAYLIST_GROUP_IDS_JSON': '[]',
+    'STATE_FILES_PATH': 'Files/TV-Display', 'CLEANUP_ENABLED': False,
+    'CLEANUP_KEEP_BATCHES': 2, 'CLEANUP_MAX_DELETE_FILES': 50,
 }
 
 
@@ -35,12 +39,15 @@ def boolean(value):
 def validate_parameters(values):
     p = {**PARAMETERS, **values}
     boolean(p['DRY_RUN'])
+    for key in ('DEPLOY_GROUP', 'CLEANUP_ENABLED'):
+        if type(p[key]) is not bool:
+            raise ValueError(key + ' must be a Boolean')
     if p['ENVIRONMENT'] not in {'test', 'prod'}:
         raise ValueError('ENVIRONMENT must be test or prod')
     for key in ('SOURCE_WORKSPACE_ID', 'SOURCE_LAKEHOUSE_ID', 'CREDENTIAL_CONNECTION_ID'):
         if not re.fullmatch(r'[a-fA-F0-9-]{36}', p[key]):
             raise ValueError('Supply an explicit GUID for ' + key)
-    for key in ('SOURCE_FILES_PATH', 'REPORT_CONFIG_PATH'):
+    for key in ('SOURCE_FILES_PATH', 'REPORT_CONFIG_PATH', 'STATE_FILES_PATH'):
         if not p[key].startswith('Files/') or any(x in p[key] for x in ('..', '\\', '?', '#')):
             raise ValueError('Unsafe relative OneLake path: ' + key)
     u = urlsplit(p['BASE_URL'])
@@ -50,11 +57,23 @@ def validate_parameters(values):
         raise ValueError('Use an approved HTTPS piSignage /api endpoint')
     if not all(p[k] for k in ('USERNAME', 'PLAYLIST_NAME', 'GROUP_NAME', 'GROUP_ID')):
         raise ValueError('Explicit API user, playlist and group name/ID are required')
+    for key in ('EXPECTED_PLAYER_NAMES_JSON', 'ALLOWED_PLAYLIST_GROUP_IDS_JSON'):
+        if not isinstance(p[key], str):
+            raise ValueError(key + ' must be a JSON-encoded String, not an array')
     players = json.loads(p['EXPECTED_PLAYER_NAMES_JSON'])
     if not isinstance(players, list) or not players or not all(isinstance(x, str) and x for x in players):
         raise ValueError('Supply explicit expected player names')
     if len(players) != len(set(players)):
         raise ValueError('Duplicate expected players')
+    allowed = json.loads(p['ALLOWED_PLAYLIST_GROUP_IDS_JSON'])
+    if not isinstance(allowed, list) or any(not isinstance(x,str) or not x for x in allowed) or len(allowed)!=len(set(allowed)):
+        raise ValueError('Invalid allowed playlist group IDs')
+    if type(p['CLEANUP_KEEP_BATCHES']) is not int or not 2 <= p['CLEANUP_KEEP_BATCHES'] <= 30:
+        raise ValueError('Keep at least two good batches')
+    if type(p['CLEANUP_MAX_DELETE_FILES']) is not int or not 1 <= p['CLEANUP_MAX_DELETE_FILES'] <= 500:
+        raise ValueError('Invalid cleanup deletion limit')
+    if p['ENVIRONMENT']=='prod' and not p['DEPLOY_GROUP']:
+        raise ValueError('Production must deploy its approved group')
     if type(p['SLIDE_SECONDS']) is not int or not 1 <= p['SLIDE_SECONDS'] <= 3600:
         raise ValueError('Invalid SLIDE_SECONDS')
     if not 0 < float(p['MAX_SOURCE_AGE_HOURS']) <= 24:
@@ -121,6 +140,21 @@ class SourceStore:
         self.utils.fs.mkdirs((self.root + '/' + path).rsplit('/', 1)[0])
         if self.utils.fs.put(self.root + '/' + path, json.dumps(value), True) is False:
             raise DeliveryError('Could not persist delivery checkpoint')
+
+    def records(self, directory):
+        if not self.utils.fs.exists(self.root + '/' + directory):
+            return []
+        return [self.read_json(directory+'/'+entry.name) for entry in self.utils.fs.ls(self.root+'/'+directory)
+                if not entry.isDir and entry.name.endswith('.json')]
+
+    def put_bytes(self, path, payload):
+        self.utils.fs.mkdirs((self.root+'/'+path).rsplit('/',1)[0])
+        with tempfile.TemporaryDirectory() as directory:
+            f=Path(directory)/'payload';f.write_bytes(payload)
+            if self.utils.fs.cp(f.as_uri(),self.root+'/'+path,False) is False:
+                raise DeliveryError('Could not save cleanup recovery PNG')
+        if hashlib.sha256(self.read_bytes(path)).digest()!=hashlib.sha256(payload).digest():
+            raise DeliveryError('Cleanup recovery PNG verification failed')
 
     @contextmanager
     def lock(self, key):
@@ -204,7 +238,7 @@ def target_snapshot(api, p):
         raise DeliveryError('Playlist name or response mismatch')
     if not isinstance(group, dict) or group.get('_id') != p['GROUP_ID'] or group.get('name') != p['GROUP_NAME']:
         raise DeliveryError('Group identity mismatch')
-    if not any(x.get('name') == p['PLAYLIST_NAME'] for x in group.get('playlists', [])):
+    if p.get('DEPLOY_GROUP',True) and not any(x.get('name') == p['PLAYLIST_NAME'] for x in group.get('playlists', [])):
         raise DeliveryError('Playlist is not assigned to the configured group')
     if group.get('includeLabel'):
         raise DeliveryError('Label-based group expansion needs review')
@@ -224,9 +258,12 @@ def target_snapshot(api, p):
     if sorted(x.get('name') for x in members) != sorted(json.loads(p['EXPECTED_PLAYER_NAMES_JSON'])):
         raise DeliveryError('Group membership differs from the approved players')
     groups = api.get('/groups')
-    if not isinstance(groups, list) or any(g.get('_id') != p['GROUP_ID'] and
-            any(x.get('name') == p['PLAYLIST_NAME'] for x in g.get('playlists', [])) for g in groups):
-        raise DeliveryError('Playlist is referenced by another group; review scope before deployment')
+    if not isinstance(groups,list):raise DeliveryError('Invalid group inventory')
+    consumers={g['_id'] for g in groups if any(x.get('name')==p['PLAYLIST_NAME'] for x in g.get('playlists',[]))}
+    if not p.get('DEPLOY_GROUP',True):
+        if consumers:raise DeliveryError('Dev staging playlist must be unassigned to every group')
+    elif consumers - ({p['GROUP_ID']} | set(json.loads(p.get('ALLOWED_PLAYLIST_GROUP_IDS_JSON','[]')))):
+        raise DeliveryError('Playlist has an unapproved consumer group')
     return playlist, group, members
 
 
@@ -239,7 +276,7 @@ def asset_filename(manifest, image):
     return f"fabric-tv-{logical_name}-{central_stamp}.png"
 
 
-def deliver_batch(api, store, manifest, images, p):
+def deliver_batch(api, store, manifest, images, p, *, acquire_lock=True):
     playlist, group, members = target_snapshot(api, p)
     result = {'status':'DryRunPassed', 'runId':manifest['runId'], 'imageCount':len(images),
               'environment':p['ENVIRONMENT'], 'slideSeconds':p['SLIDE_SECONDS'],
@@ -250,10 +287,11 @@ def deliver_batch(api, store, manifest, images, p):
         return result
     key = hashlib.sha256((api.base + '|' + p['PLAYLIST_NAME']).encode()).hexdigest()[:24]
     path = 'delivery/checkpoints/' + key + '/' + manifest['runId'] + '.json'
-    with store.lock(key):
+    from contextlib import nullcontext
+    with store.lock(key) if acquire_lock else nullcontext():
         record = store.optional(path)
         if record:
-            if (record.get('status') == 'DeploymentAccepted' and playlist['assets'] == record.get('newAssets')
+            if (record.get('status') in {'DeploymentAccepted','PlaylistAccepted'} and playlist['assets'] == record.get('newAssets')
                     and record.get('sourceHash') == fingerprint(manifest)):
                 return {**result, 'status':'PreviouslyAccepted'}
             raise DeliveryError('Previous attempt needs reconciliation; no automatic repeat of writes')
@@ -309,18 +347,21 @@ def deliver_batch(api, store, manifest, images, p):
         saved = api.get('/playlists/' + quote(p['PLAYLIST_NAME'], safe=''))
         if saved.get('assets') != replacement['assets']:
             raise DeliveryError('Playlist read-back mismatch; deployment held')
-        deployment = copy.deepcopy(current_group)
-        if isinstance(deployment.get('assets'), list):
-            deployment['assets'] = list(dict.fromkeys(deployment['assets'] + [a['filename'] for a in record['newAssets']]))
-        deployment['deploy'] = True
-        record['status'] = 'DeployPending';store.write(path, record)
-        api.post('/groups/' + quote(p['GROUP_ID'], safe=''), deployment)
-        saved_group = api.get('/groups/' + quote(p['GROUP_ID'], safe=''))
-        if saved_group.get('playlists') != group.get('playlists'):
-            raise DeliveryError('Group schedule read-back mismatch; inspect private backup')
-        record.update(status='DeploymentAccepted', acceptedAtUtc=datetime.now(timezone.utc).isoformat())
+        if p.get('DEPLOY_GROUP',True):
+            deployment = copy.deepcopy(current_group)
+            if isinstance(deployment.get('assets'), list):
+                deployment['assets'] = list(dict.fromkeys(deployment['assets'] + [a['filename'] for a in record['newAssets']]))
+            deployment.pop('deployedAssets',None)
+            deployment['deploy'] = True
+            record['status'] = 'DeployPending';store.write(path, record)
+            api.post('/groups/' + quote(p['GROUP_ID'], safe=''), deployment)
+            saved_group = api.get('/groups/' + quote(p['GROUP_ID'], safe=''))
+            if saved_group.get('playlists') != group.get('playlists'):
+                raise DeliveryError('Group schedule read-back mismatch; inspect private backup')
+        record.update(status='DeploymentAccepted' if p.get('DEPLOY_GROUP',True) else 'PlaylistAccepted', acceptedAtUtc=datetime.now(timezone.utc).isoformat())
         store.write(path, record)
-    return {**result, 'status':'DeploymentAccepted', 'piSignageMutationsPerformed':True}
+    return {**result, 'status':record['status'], 'piSignageMutationsPerformed':True,
+            'groupDeploymentRequested':p.get('DEPLOY_GROUP',True)}
 
 
 def run_deployment(utils, values):
@@ -343,6 +384,27 @@ def run_deployment(utils, values):
     if fields.get('username') != p['USERNAME'] or not fields.get('password'):
         raise DeliveryError('Connection username/password does not match the configured API account')
     api = HostedApi(p['BASE_URL'], p['USERNAME'], fields['password'], p['DRY_RUN'])
-    result = deliver_batch(api, store, manifest, images, p)
+    if p['DRY_RUN']:
+        result=deliver_batch(api,store,manifest,images,p)
+        result['cleanup']={'status':'DryRunSkipped'}
+    else:
+        state=SourceStore(utils,{**p,'SOURCE_FILES_PATH':p['STATE_FILES_PATH']})
+        key=hashlib.sha256((api.base+'|'+p['PLAYLIST_NAME']).encode()).hexdigest()[:24]
+        with state.lock(key):
+            active_path='delivery/state/'+key+'/active.json'
+            active=state.optional(active_path)
+            if active and active.get('status')=='Deploying' and active.get('runId')!=manifest['runId']:
+                raise DeliveryError('An incomplete delivery requires reconciliation before another deployment')
+            state.write(active_path,{'status':'Deploying','runId':manifest['runId']})
+            result=deliver_batch(api,store,manifest,images,p,acquire_lock=False)
+            state.write(active_path,{'status':'Accepted','runId':manifest['runId']})
+            try:
+                journal=store.read_json('delivery/checkpoints/'+key+'/'+manifest['runId']+'.json')
+                register_batch(state,key,journal,images,p)
+                result['cleanup']=cleanup_after_delivery(api,state,key,manifest['runId'],p)
+            except Exception as error:
+                result['cleanup']={'status':'Failed','errorType':type(error).__name__}
     store.write('delivery/results/' + manifest['runId'] + ('.dry-run.json' if p['DRY_RUN'] else '.live.json'), result)
+    if result.get('cleanup',{}).get('status')=='Failed':
+        raise DeliveryError('Delivery accepted; cleanup failed. Inspect private cleanup audit; uploads must not be repeated.')
     return result
