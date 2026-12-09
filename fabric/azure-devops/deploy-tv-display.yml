@@ -1,0 +1,75 @@
+# Manual TV-only path. Existing broad deployment and DW_Gold.zip are unchanged.
+trigger: none
+pr: none
+
+parameters:
+  - name: publish
+    displayName: Publish the frozen TV release after dev acceptance
+    type: boolean
+    default: false
+  - name: acceptance_file
+    displayName: Private acceptance JSON path in this checkout (required for publish)
+    type: string
+    default: '.deploy/tv-display.acceptance.json'
+
+variables:
+  - group: fabric_cicd_group_sensitive
+
+stages:
+  - stage: ValidateTVMappings
+    jobs:
+      - job: ValidateOnly
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.12'
+          - script: python -m pip install fabric-cicd==1.5.0
+            displayName: Install pinned mapping validator
+          - script: >-
+              python .deploy/deploy-tv-display.py
+              --repository "$(Build.SourcesDirectory)"
+              --staging "$(Agent.TempDirectory)/tv-check-$(Build.BuildId)"
+              --check-only
+            displayName: Validate only the three TV items; no Fabric calls
+          - task: PublishPipelineArtifact@1
+            inputs:
+              targetPath: '$(Agent.TempDirectory)/tv-check-$(Build.BuildId)/tv-validation.json'
+              artifact: tv-mapping-validation
+
+  - ${{ if eq(parameters.publish, true) }}:
+    - stage: PublishTVRelease
+      dependsOn: ValidateTVMappings
+      jobs:
+        - deployment: PublishTV
+          environment: prod
+          pool:
+            vmImage: ubuntu-latest
+          strategy:
+            runOnce:
+              deploy:
+                steps:
+                  - checkout: self
+                  - task: UsePythonVersion@0
+                    inputs:
+                      versionSpec: '3.12'
+                  - script: python -m pip install fabric-cicd==1.5.0
+                  - script: >-
+                      python .deploy/deploy-tv-display.py
+                      --repository "$(Build.SourcesDirectory)"
+                      --staging "$(Agent.TempDirectory)/tv-publish-$(Build.BuildId)"
+                      --acceptance-file "$TV_ACCEPTANCE_FILE"
+                      --publish
+                    displayName: Publish accepted TV notebooks and pipeline only
+                    env:
+                      TV_ACCEPTANCE_FILE: ${{ parameters.acceptance_file }}
+                      AZTENANTID: $(aztenantid)
+                      AZCLIENTID: $(azclientid)
+                      AZSPSECRET: $(azspnsecret)
+                  - task: PublishPipelineArtifact@1
+                    condition: always()
+                    inputs:
+                      targetPath: '$(Agent.TempDirectory)/tv-publish-$(Build.BuildId)'
+                      artifact: private-tv-release-backup-and-staging

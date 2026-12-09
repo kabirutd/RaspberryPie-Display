@@ -1,0 +1,610 @@
+# TV-only production mappings. Reviewed 2026-12-09. fabric-cicd==1.5.0.
+# Scope is exact item names; this file never maps Warehouse/model items.
+# Static existing lakehouse ID intentionally avoids publishing the lakehouse.
+# Standalone notebooks retain safe defaults; the pipeline enables live delivery/cleanup.
+find_replace:
+  - find_value: "6b0aa155-8df2-4c63-b7f5-4480e7126d9b"
+    replace_value:
+      prod: "1c4fa557-f851-45a5-9cb1-9265902af95a"
+    item_type: ["Notebook","DataPipeline"]
+    item_name: ["NB_TV_Display_Export_Parameterized","NB_PiSignage_Deploy","PL_TV_Display_Export_Parameterized"]
+
+  - find_value: "8c4f1204-7d92-4e8c-a705-7283a4be4bb5"
+    replace_value:
+      prod: "0aa31311-c887-4f14-9a9a-dbc1b2830c16"
+    item_type: ["Notebook","DataPipeline"]
+    item_name: ["NB_TV_Display_Export_Parameterized","NB_PiSignage_Deploy","PL_TV_Display_Export_Parameterized"]
+
+  - find_value: "Files/TV-Display/config/reports.test.json"
+    replace_value:
+      prod: "Files/TV-Display/config/reports.prod.json"
+    item_type: ["Notebook","DataPipeline"]
+    item_name: ["NB_TV_Display_Export_Parameterized","NB_PiSignage_Deploy","PL_TV_Display_Export_Parameterized"]
+
+  - find_value: "d5bfa2b7-6a26-49dd-9a72-eb7f05242200"
+    replace_value:
+      prod: "9a57e519-2041-4ff4-88d6-2f83b05e8ee7"
+    item_type: ["Notebook","DataPipeline"]
+    item_name: ["NB_TV_Display_Export_Parameterized","NB_PiSignage_Deploy","PL_TV_Display_Export_Parameterized"]
+
+  - find_value: "(?m)^[ \\t]*ENVIRONMENT[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"prod\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*SOURCE_WORKSPACE_ID[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"1c4fa557-f851-45a5-9cb1-9265902af95a\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*SOURCE_LAKEHOUSE_ID[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"0aa31311-c887-4f14-9a9a-dbc1b2830c16\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*SOURCE_FILES_PATH[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"Files/TV-Display\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*REPORT_CONFIG_PATH[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"Files/TV-Display/config/reports.prod.json\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*CREDENTIAL_CONNECTION_ID[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"c10e164d-c6e9-4717-a53a-bc352a153f89\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*BASE_URL[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"https://vinsonpi.pisignage.com/api\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*USERNAME[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"vpcapi\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*PLAYLIST_NAME[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"PowerBI-Reports-Operations\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*GROUP_NAME[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"PowerBI-Reports\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*GROUP_ID[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"6b108c9bb4cc75c23e40f11a\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*EXPECTED_PLAYER_NAMES_JSON[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"[\\\"VinsonPi02\\\"]\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*DEPLOY_GROUP[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "True"
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*ALLOWED_PLAYLIST_GROUP_IDS_JSON[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"[\\\"6b108c9bb4cc75c23e40f11a\\\", \\\"654404811040905562af46f1\\\"]\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*STATE_FILES_PATH[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"Files/TV-Display\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*DRY_RUN[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "True"
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*CLEANUP_ENABLED[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "False"
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*CLEANUP_KEEP_BATCHES[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "2"
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*CLEANUP_MAX_DELETE_FILES[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "50"
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*SLIDE_SECONDS[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "20"
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*MAX_SOURCE_AGE_HOURS[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "12"
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_PiSignage_Deploy"
+
+  - find_value: "(?m)^[ \\t]*environment[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"prod\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*config_workspace_id[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"1c4fa557-f851-45a5-9cb1-9265902af95a\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*config_lakehouse_id[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"0aa31311-c887-4f14-9a9a-dbc1b2830c16\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*config_files_path[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"Files/TV-Display/config/reports.prod.json\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*output_workspace_id[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"1c4fa557-f851-45a5-9cb1-9265902af95a\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*output_lakehouse_id[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"0aa31311-c887-4f14-9a9a-dbc1b2830c16\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*output_files_path[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"Files/TV-Display\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*source_workspace_override[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*report_overrides_json[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"{}\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*auth_mode[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"notebook\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*freshness_required[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"true\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*freshness_timezone[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"America/Chicago\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*freshness_wait_seconds[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"600\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*freshness_poll_seconds[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"30\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*freshness_retry_enabled[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"true\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*freshness_retry_cutoff[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"09:00\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+  - find_value: "(?m)^[ \\t]*freshness_retry_delay_seconds[ \\t]*=[ \\t]*([^\\r\\n]+)"
+    replace_value:
+      prod: "\"900\""
+    is_regex: "true"
+    item_type: "Notebook"
+    item_name: "NB_TV_Display_Export_Parameterized"
+
+key_value_replace:
+  - find_key: "$.properties.parameters.environment"
+    replace_value:
+      prod: {"type":"String","defaultValue":"prod"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.config_workspace_id"
+    replace_value:
+      prod: {"type":"String","defaultValue":"1c4fa557-f851-45a5-9cb1-9265902af95a"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.config_lakehouse_id"
+    replace_value:
+      prod: {"type":"String","defaultValue":"0aa31311-c887-4f14-9a9a-dbc1b2830c16"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.config_files_path"
+    replace_value:
+      prod: {"type":"String","defaultValue":"Files/TV-Display/config/reports.prod.json"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.output_workspace_id"
+    replace_value:
+      prod: {"type":"String","defaultValue":"1c4fa557-f851-45a5-9cb1-9265902af95a"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.output_lakehouse_id"
+    replace_value:
+      prod: {"type":"String","defaultValue":"0aa31311-c887-4f14-9a9a-dbc1b2830c16"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.output_files_path"
+    replace_value:
+      prod: {"type":"String","defaultValue":"Files/TV-Display"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.source_workspace_override"
+    replace_value:
+      prod: {"type":"String","defaultValue":""}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.report_overrides_json"
+    replace_value:
+      prod: {"type":"String","defaultValue":"{}"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.auth_mode"
+    replace_value:
+      prod: {"type":"String","defaultValue":"notebook"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.freshness_required"
+    replace_value:
+      prod: {"type":"String","defaultValue":"true"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.freshness_timezone"
+    replace_value:
+      prod: {"type":"String","defaultValue":"America/Chicago"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.freshness_wait_seconds"
+    replace_value:
+      prod: {"type":"String","defaultValue":"600"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.freshness_poll_seconds"
+    replace_value:
+      prod: {"type":"String","defaultValue":"30"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.freshness_retry_enabled"
+    replace_value:
+      prod: {"type":"String","defaultValue":"true"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.freshness_retry_cutoff"
+    replace_value:
+      prod: {"type":"String","defaultValue":"09:00"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.freshness_retry_delay_seconds"
+    replace_value:
+      prod: {"type":"String","defaultValue":"900"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.mode"
+    replace_value:
+      prod: {"type":"String","defaultValue":"export"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_dry_run"
+    replace_value:
+      prod: {"type":"Bool","defaultValue":false}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_enabled"
+    replace_value:
+      prod: {"type":"Bool","defaultValue":true}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_base_url"
+    replace_value:
+      prod: {"type":"String","defaultValue":"https://vinsonpi.pisignage.com/api"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_username"
+    replace_value:
+      prod: {"type":"String","defaultValue":"vpcapi"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_connection_id"
+    replace_value:
+      prod: {"type":"String","defaultValue":"c10e164d-c6e9-4717-a53a-bc352a153f89"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_playlist"
+    replace_value:
+      prod: {"type":"String","defaultValue":"PowerBI-Reports-Operations"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_group"
+    replace_value:
+      prod: {"type":"String","defaultValue":"PowerBI-Reports"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_group_id"
+    replace_value:
+      prod: {"type":"String","defaultValue":"6b108c9bb4cc75c23e40f11a"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_players_json"
+    replace_value:
+      prod: {"type":"String","defaultValue":"[\"VinsonPi02\"]"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_slide_seconds"
+    replace_value:
+      prod: {"type":"Int","defaultValue":20}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_max_age_hours"
+    replace_value:
+      prod: {"type":"Int","defaultValue":12}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_deploy_group"
+    replace_value:
+      prod: {"type":"Bool","defaultValue":true}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_allowed_group_ids_json"
+    replace_value:
+      prod: {"type":"String","defaultValue":"[\"6b108c9bb4cc75c23e40f11a\", \"654404811040905562af46f1\"]"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_state_files_path"
+    replace_value:
+      prod: {"type":"String","defaultValue":"Files/TV-Display"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_cleanup_enabled"
+    replace_value:
+      prod: {"type":"Bool","defaultValue":true}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_cleanup_keep_batches"
+    replace_value:
+      prod: {"type":"Int","defaultValue":2}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.pisignage_cleanup_max_delete_files"
+    replace_value:
+      prod: {"type":"Int","defaultValue":50}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.failure_watchdog_email"
+    replace_value:
+      prod: {"type":"String","defaultValue":"FabricWatchdog@vinsonprocess.com"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.parameters.failure_owner_email"
+    replace_value:
+      prod: {"type":"String","defaultValue":"mohammad.kabir@vinsonprocess.com"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.activities[?(@.name==\"Export_Report_Images_To_OneLake\")].typeProperties.notebookId"
+    replace_value:
+      prod: "fff32e19-3620-476a-abed-ab5b18ae23d5"
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.activities[?(@.name==\"Export_Report_Images_To_OneLake\")].typeProperties.workspaceId"
+    replace_value:
+      prod: "1c4fa557-f851-45a5-9cb1-9265902af95a"
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.activities[?(@.name==\"NB_PiSignage_Deploy\")].typeProperties.notebookId"
+    replace_value:
+      prod: "85b9b15e-91f5-4db4-99d8-17b8fb454718"
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.activities[?(@.name==\"NB_PiSignage_Deploy\")].typeProperties.workspaceId"
+    replace_value:
+      prod: "1c4fa557-f851-45a5-9cb1-9265902af95a"
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.activities[?(@.type==\"InvokePipeline\")].typeProperties.pipelineId"
+    replace_value:
+      prod: "9a57e519-2041-4ff4-88d6-2f83b05e8ee7"
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.activities[?(@.type==\"InvokePipeline\")].typeProperties.workspaceId"
+    replace_value:
+      prod: "1c4fa557-f851-45a5-9cb1-9265902af95a"
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.activities[?(@.type==\"InvokePipeline\")].externalReferences.connection"
+    replace_value:
+      prod: "ba38fb9a-e254-451e-85e3-a55e869f46af"
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
+
+  - find_key: "$.properties.activities[?(@.name==\"NB_PiSignage_Deploy\")].typeProperties.parameters.EXPECTED_PLAYER_NAMES_JSON"
+    replace_value:
+      prod: {"value":{"value":"@string(pipeline().parameters.pisignage_players_json)","type":"Expression"},"type":"string"}
+    item_type: "DataPipeline"
+    item_name: "PL_TV_Display_Export_Parameterized"
+    file_path: "**/pipeline-content.json"
