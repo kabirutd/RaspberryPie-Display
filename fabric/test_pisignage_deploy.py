@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from pisignage_deploy import (DeliveryError, PARAMETERS, boolean, deliver_batch,
-    validate_fresh_batch, validate_parameters, run_deployment, HostedApi)
+    validate_fresh_batch, validate_parameters, run_deployment, HostedApi, asset_filename)
 from build_pisignage_deploy import pipeline, notebook, definition
 from pisignage_promotion import code_hash, map_notebook, require_delivery_acceptance
 
@@ -18,7 +18,7 @@ def fixture():
        'CREDENTIAL_CONNECTION_ID':'33333333-3333-3333-3333-333333333333',
        'PLAYLIST_NAME':'TV','GROUP_NAME':'Pilot','GROUP_ID':'g1','RUN_ID':'batch','PIPELINE_RUN_ID':'job'}
     checks=[{'reportId':'report','datasetId':'model','checkName':'source','passed':True,'expectedDateCentral':'2026-12-08'}]
-    manifest={'runId':'batch','pipelineRunId':'job','images':[{'imageName':'one.png','reportId':'report'}],
+    manifest={'runId':'batch','pipelineRunId':'job','exportedAtUtc':NOW.isoformat(),'images':[{'imageName':'one.png','reportId':'report'}],
               'freshness':{'beforeExport':copy.deepcopy(checks),'beforePublication':copy.deepcopy(checks)}}
     config={'environment':'test','images':[{'imageName':'one.png'}],'freshnessChecks':[{'reportId':'report','datasetId':'model','watermarks':[{'name':'source'}]}]}
     images=[{'imageName':'one.png','payload':b'png','sha256':'a'*64}]
@@ -67,6 +67,17 @@ class Tests(unittest.TestCase):
             def request(self,*args,**kwargs):return Response()
         client=HostedApi('https://pisignage.com/api','test','test',session=Session())
         self.assertEqual(client.session.headers['x-access-token'],'test-token')
+    def test_asset_name_has_central_batch_timestamp_and_stable_repeat(self):
+        p,m,c,images=fixture();m['exportedAtUtc']='2026-12-09T02:12:34Z'
+        name=asset_filename(m,images[0])
+        self.assertIn('one-20261208-201234-',name)
+        self.assertEqual(name,asset_filename(m,images[0]))
+        m['runId']='another-batch';self.assertNotEqual(name,asset_filename(m,images[0]))
+    def test_changed_accepted_manifest_is_held_for_reconciliation(self):
+        p,m,c,images=fixture();p['DRY_RUN']=False;api=Api();store=Store()
+        deliver_batch(api,store,m,images,p)
+        m['exportedAtUtc']='2026-12-08T19:00:00Z'
+        with self.assertRaises(DeliveryError):deliver_batch(api,store,m,images,p)
     def test_boolean_rejects_string(self):
         for value in ['false','true',0,1,None]:
             with self.assertRaises(ValueError):boolean(value)

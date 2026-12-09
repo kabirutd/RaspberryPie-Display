@@ -230,6 +230,16 @@ def target_snapshot(api, p):
     return playlist, group, members
 
 
+def asset_filename(manifest, image):
+    stamp = datetime.fromisoformat(manifest['exportedAtUtc'].replace('Z', '+00:00'))
+    if stamp.tzinfo is None:
+        raise DeliveryError('Batch timestamp must include its time zone')
+    central_stamp = stamp.astimezone(ZoneInfo('America/Chicago')).strftime('%Y%m%d-%H%M%S')
+    logical_name = Path(image['imageName']).stem[:96]
+    tag = hashlib.sha256((manifest['runId'] + image['imageName']).encode()).hexdigest()[:12]
+    return f"fabric-tv-{logical_name}-{central_stamp}-{tag}-{image['sha256'][:12]}.png"
+
+
 def deliver_batch(api, store, manifest, images, p):
     playlist, group, members = target_snapshot(api, p)
     result = {'status':'DryRunPassed', 'runId':manifest['runId'], 'imageCount':len(images),
@@ -244,7 +254,8 @@ def deliver_batch(api, store, manifest, images, p):
     with store.lock(key):
         record = store.optional(path)
         if record:
-            if record.get('status') == 'DeploymentAccepted' and playlist['assets'] == record.get('newAssets'):
+            if (record.get('status') == 'DeploymentAccepted' and playlist['assets'] == record.get('newAssets')
+                    and record.get('sourceHash') == fingerprint(manifest)):
                 return {**result, 'status':'PreviouslyAccepted'}
             raise DeliveryError('Previous attempt needs reconciliation; no automatic repeat of writes')
         record = {'status':'Prepared', 'sourceHash':fingerprint(manifest), 'previousPlaylist':playlist,
@@ -252,8 +263,7 @@ def deliver_batch(api, store, manifest, images, p):
         store.write(path, record)
         uploaded = []
         for image in images:
-            tag = hashlib.sha256((manifest['runId'] + image['imageName']).encode()).hexdigest()[:24]
-            filename = 'fabric-tv-' + tag + '-' + image['sha256'][:12] + '.png'
+            filename = asset_filename(manifest, image)
             record.update(status='UploadPending', pendingFilename=filename)
             store.write(path, record)
             data = api.call('POST', '/files', files={'assets':(filename, image['payload'], 'image/png')})
