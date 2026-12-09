@@ -73,12 +73,24 @@ def validate_fresh_batch(manifest, report_config, p, now=None):
         raise DeliveryError('Batch belongs to a different pipeline run')
     if p['RUN_ID'] and manifest['runId'] != p['RUN_ID']:
         raise DeliveryError('Batch ID mismatch')
-    rules = {r['name'] for r in report_config.get('freshnessChecks', [])}
+    # Match nested watermarks and fallback names used by the export engine.
+    from collections import Counter
+    exported_reports = {r.get('reportId') for r in manifest['images']}
+    rules = []
+    for rule in report_config.get('freshnessChecks', []):
+        if rule.get('reportId') not in exported_reports:
+            continue
+        for index, watermark in enumerate(rule.get('watermarks', [rule])):
+            rules.append((rule.get('reportId'), rule.get('datasetId'),
+                          str(watermark.get('name', f'watermark-{index+1}'))))
     if not rules:
         raise DeliveryError('Freshness configuration is missing')
+    if not exported_reports.issubset({r[0] for r in rules}):
+        raise DeliveryError('An exported report is missing freshness rules')
     for phase in ('beforeExport', 'beforePublication'):
         checks = manifest.get('freshness', {}).get(phase, [])
-        if (len(checks) != len(rules) or {c.get('checkName') for c in checks} != rules or
+        observed = [(c.get('reportId'), c.get('datasetId'), c.get('checkName')) for c in checks]
+        if (Counter(observed) != Counter(rules) or
                 any(c.get('passed') is not True or c.get('expectedDateCentral') != today for c in checks)):
             raise DeliveryError('Today’s Central freshness evidence is missing or failed: ' + phase)
 

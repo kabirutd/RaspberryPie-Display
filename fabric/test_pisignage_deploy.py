@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pisignage_deploy import (DeliveryError, PARAMETERS, boolean, deliver_batch,
     validate_fresh_batch, validate_parameters, run_deployment)
 from build_pisignage_deploy import pipeline, notebook, definition
+from pisignage_promotion import code_hash, map_notebook, require_delivery_acceptance
 
 NOW=datetime(2026,12,8,18,tzinfo=timezone.utc)
 
@@ -16,10 +17,10 @@ def fixture():
        'SOURCE_LAKEHOUSE_ID':'22222222-2222-2222-2222-222222222222',
        'CREDENTIAL_CONNECTION_ID':'33333333-3333-3333-3333-333333333333',
        'PLAYLIST_NAME':'TV','GROUP_NAME':'Pilot','GROUP_ID':'g1','RUN_ID':'batch','PIPELINE_RUN_ID':'job'}
-    checks=[{'checkName':'source','passed':True,'expectedDateCentral':'2026-12-08'}]
-    manifest={'runId':'batch','pipelineRunId':'job','images':[{'imageName':'one.png'}],
+    checks=[{'reportId':'report','datasetId':'model','checkName':'source','passed':True,'expectedDateCentral':'2026-12-08'}]
+    manifest={'runId':'batch','pipelineRunId':'job','images':[{'imageName':'one.png','reportId':'report'}],
               'freshness':{'beforeExport':copy.deepcopy(checks),'beforePublication':copy.deepcopy(checks)}}
-    config={'environment':'test','images':[{'imageName':'one.png'}],'freshnessChecks':[{'name':'source'}]}
+    config={'environment':'test','images':[{'imageName':'one.png'}],'freshnessChecks':[{'reportId':'report','datasetId':'model','watermarks':[{'name':'source'}]}]}
     images=[{'imageName':'one.png','payload':b'png','sha256':'a'*64}]
     return p,manifest,config,images
 
@@ -65,6 +66,13 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):validate_parameters(p)
     def test_freshness_passes(self):
         p,m,c,_=fixture();validate_fresh_batch(m,c,p,NOW)
+    def test_legacy_unnamed_watermark_matches_export_fallback(self):
+        p,m,c,_=fixture();c['freshnessChecks'][0].pop('watermarks')
+        for phase in ('beforeExport','beforePublication'):m['freshness'][phase][0]['checkName']='watermark-1'
+        validate_fresh_batch(m,c,p,NOW)
+    def test_missing_nested_watermark_blocks(self):
+        p,m,c,_=fixture();c['freshnessChecks'][0]['watermarks'].append({'name':'second'})
+        with self.assertRaises(DeliveryError):validate_fresh_batch(m,c,p,NOW)
     def test_previous_day_blocked(self):
         p,m,c,_=fixture();m['freshness']['beforePublication'][0]['expectedDateCentral']='2026-12-07'
         with self.assertRaises(DeliveryError):validate_fresh_batch(m,c,p,NOW)
@@ -113,6 +121,14 @@ class Tests(unittest.TestCase):
         self.assertEqual(sum(a['type']=='Fail' for a in props['activities']),2)
         self.assertEqual(source['properties']['activities'][0]['policy'],{'retry':3,'retryIntervalInSeconds':900})
         self.assertEqual(out,pipeline(out,'notebook','workspace',p,template,'email'))
+    def test_promotion_requires_completed_dev_acceptance(self):
+        with self.assertRaises(ValueError):require_delivery_acceptance({'apiDryRunPassed':True})
+    def test_promotion_changes_only_reviewed_mappings(self):
+        p,_,_,_=fixture();nb=notebook(p);expected=code_hash(nb)
+        mapping={k:p[k] for k in ('SOURCE_WORKSPACE_ID','SOURCE_LAKEHOUSE_ID','REPORT_CONFIG_PATH','CREDENTIAL_CONNECTION_ID','GROUP_ID','PLAYLIST_NAME')}
+        mapping['ENVIRONMENT']='prod'
+        self.assertEqual(code_hash(map_notebook(nb,expected,mapping)),expected)
+        with self.assertRaises(ValueError):map_notebook(nb,'changed',mapping)
     def test_notebook_has_no_default_lakehouse_binding(self):
         p,_,_,_=fixture();nb=notebook(p)
         self.assertNotIn('dependencies',nb['metadata'])
