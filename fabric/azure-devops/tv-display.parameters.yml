@@ -1,6 +1,7 @@
 # TV-only production mappings. Reviewed 2026-12-09. fabric-cicd==1.5.0.
 # Scope is exact item names; this file never maps Warehouse/model items.
 # Static existing lakehouse ID intentionally avoids publishing the lakehouse.
+# Notebook assignment regexes match column-zero parameters, never indented function arguments.
 # Standalone notebooks retain safe defaults; the pipeline enables live delivery/cleanup.
 find_replace:
   - find_value: "6b0aa155-8df2-4c63-b7f5-4480e7126d9b"
@@ -27,266 +28,266 @@ find_replace:
     item_type: ["Notebook","DataPipeline"]
     item_name: ["NB_TV_Display_Export_Parameterized","NB_PiSignage_Deploy","PL_TV_Display_Export_Parameterized"]
 
-  - find_value: "(?m)^[ \\t]*ENVIRONMENT[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^ENVIRONMENT[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"prod\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*SOURCE_WORKSPACE_ID[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^SOURCE_WORKSPACE_ID[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"1c4fa557-f851-45a5-9cb1-9265902af95a\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*SOURCE_LAKEHOUSE_ID[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^SOURCE_LAKEHOUSE_ID[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"0aa31311-c887-4f14-9a9a-dbc1b2830c16\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*SOURCE_FILES_PATH[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^SOURCE_FILES_PATH[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"Files/TV-Display\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*REPORT_CONFIG_PATH[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^REPORT_CONFIG_PATH[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"Files/TV-Display/config/reports.prod.json\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*CREDENTIAL_CONNECTION_ID[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^CREDENTIAL_CONNECTION_ID[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"c10e164d-c6e9-4717-a53a-bc352a153f89\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*BASE_URL[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^BASE_URL[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"https://vinsonpi.pisignage.com/api\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*USERNAME[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^USERNAME[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"vpcapi\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*PLAYLIST_NAME[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^PLAYLIST_NAME[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"PowerBI-Reports-Operations\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*GROUP_NAME[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^GROUP_NAME[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"PowerBI-Reports\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*GROUP_ID[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^GROUP_ID[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"6b108c9bb4cc75c23e40f11a\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*EXPECTED_PLAYER_NAMES_JSON[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^EXPECTED_PLAYER_NAMES_JSON[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"[\\\"VinsonPi02\\\"]\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*DEPLOY_GROUP[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^DEPLOY_GROUP[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "True"
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*ALLOWED_PLAYLIST_GROUP_IDS_JSON[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^ALLOWED_PLAYLIST_GROUP_IDS_JSON[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"[\\\"6b108c9bb4cc75c23e40f11a\\\", \\\"654404811040905562af46f1\\\"]\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*STATE_FILES_PATH[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^STATE_FILES_PATH[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"Files/TV-Display\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*DRY_RUN[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^DRY_RUN[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "True"
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*CLEANUP_ENABLED[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^CLEANUP_ENABLED[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "False"
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*CLEANUP_KEEP_BATCHES[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^CLEANUP_KEEP_BATCHES[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "2"
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*CLEANUP_MAX_DELETE_FILES[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^CLEANUP_MAX_DELETE_FILES[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "50"
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*SLIDE_SECONDS[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^SLIDE_SECONDS[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "20"
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*MAX_SOURCE_AGE_HOURS[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^MAX_SOURCE_AGE_HOURS[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "12"
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_PiSignage_Deploy"
 
-  - find_value: "(?m)^[ \\t]*environment[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^environment[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"prod\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*config_workspace_id[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^config_workspace_id[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"1c4fa557-f851-45a5-9cb1-9265902af95a\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*config_lakehouse_id[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^config_lakehouse_id[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"0aa31311-c887-4f14-9a9a-dbc1b2830c16\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*config_files_path[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^config_files_path[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"Files/TV-Display/config/reports.prod.json\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*output_workspace_id[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^output_workspace_id[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"1c4fa557-f851-45a5-9cb1-9265902af95a\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*output_lakehouse_id[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^output_lakehouse_id[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"0aa31311-c887-4f14-9a9a-dbc1b2830c16\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*output_files_path[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^output_files_path[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"Files/TV-Display\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*source_workspace_override[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^source_workspace_override[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*report_overrides_json[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^report_overrides_json[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"{}\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*auth_mode[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^auth_mode[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"notebook\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*freshness_required[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^freshness_required[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"true\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*freshness_timezone[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^freshness_timezone[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"America/Chicago\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*freshness_wait_seconds[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^freshness_wait_seconds[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"600\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*freshness_poll_seconds[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^freshness_poll_seconds[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"30\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*freshness_retry_enabled[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^freshness_retry_enabled[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"true\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*freshness_retry_cutoff[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^freshness_retry_cutoff[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"09:00\""
     is_regex: "true"
     item_type: "Notebook"
     item_name: "NB_TV_Display_Export_Parameterized"
 
-  - find_value: "(?m)^[ \\t]*freshness_retry_delay_seconds[ \\t]*=[ \\t]*([^\\r\\n]+)"
+  - find_value: "(?m)^freshness_retry_delay_seconds[ \\t]*=[ \\t]*([^\\r\\n]+)"
     replace_value:
       prod: "\"900\""
     is_regex: "true"

@@ -67,7 +67,7 @@ class MappingTests(unittest.TestCase):
         file = folder / 'notebook-content.py'
         import re
         file.write_text(re.sub(r'(?m)^CLEANUP_ENABLED\s*=.*\n', '', file.read_text()))
-        with self.assertRaisesRegex(ValueError, 'notebook mapping mismatch'):
+        with self.assertRaisesRegex(ValueError, 'Expected one top-level parameter assignment'):
             self.prepare()
 
     def test_schedule_files_are_neither_staged_nor_hashed(self):

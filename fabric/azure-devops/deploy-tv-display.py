@@ -139,6 +139,10 @@ def prepare(repository, staging, template):
         content = staging / folder.relative_to(repository) / ITEMS[name][1]
         file_obj = SimpleNamespace(contents=content.read_text(encoding='utf-8-sig'), file_path=content)
         item_obj = SimpleNamespace(name=name, type=ITEMS[name][0])
+        for rule in parameter.environment_parameter.get('find_replace', []):
+            if rule.get('is_regex') == 'true' and rule.get('item_name') == name:
+                require(len(list(re.finditer(rule['find_value'], file_obj.contents))) == 1,
+                        'Expected one top-level parameter assignment: ' + rule['find_value'])
         mapped[name] = FabricWorkspace._replace_parameters(offline, file_obj, item_obj)
         content.write_text(mapped[name], encoding='utf-8')
     defaults = validate_mapped(mapped)
