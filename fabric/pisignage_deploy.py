@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import tempfile
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -150,6 +151,12 @@ class SourceStore:
                 raise DeliveryError('Delivery accepted, but lock release failed; inspect journal')
 
 
+class ApiError(DeliveryError):
+    def __init__(self, message, status):
+        super().__init__(message)
+        self.status = status
+
+
 class HostedApi:
     def __init__(self, base, username, password, dry_run=True, session=None):
         import requests
@@ -172,7 +179,7 @@ class HostedApi:
         except Exception:
             raise DeliveryError('piSignage request outcome uncertain; inspect private checkpoint') from None
         if not 200 <= r.status_code < 300:
-            raise DeliveryError(f'piSignage {method} failed: HTTP {r.status_code}')
+            raise ApiError(f'piSignage {method} failed: HTTP {r.status_code}', r.status_code)
         try:
             data = r.json()
         except ValueError:
@@ -261,7 +268,22 @@ def deliver_batch(api, store, manifest, images, p):
             uploaded.extend(records)
             record['newAssets'].append({'filename':assigned, 'duration':p['SLIDE_SECONDS'], 'selected':True, 'isVideo':False})
             record['status'] = 'Uploaded';store.write(path, record)
+        record['status'] = 'RegistrationPending';store.write(path, record)
         api.post('/postupload', {'files':uploaded, 'categories':[p['GROUP_NAME']]})
+        for asset in record['newAssets']:
+            for attempt in range(12):
+                try:
+                    metadata = api.get('/files/' + quote(asset['filename'], safe=''))
+                except ApiError as error:
+                    if error.status not in {404,429,500,502,503,504} or attempt == 11:
+                        raise
+                    metadata = None
+                if isinstance(metadata, dict) and metadata.get('name') == asset['filename']:
+                    break
+                if attempt == 11:
+                    raise DeliveryError('Uploaded asset registration was not confirmed; playlist preserved')
+                time.sleep(5)
+        record['status'] = 'AssetsRegistered';store.write(path, record)
         current_playlist, current_group, _ = target_snapshot(api, p)
         if fingerprint(current_playlist) != fingerprint(playlist) or current_group.get('playlists') != group.get('playlists'):
             raise DeliveryError('Playlist or group schedule changed during upload')

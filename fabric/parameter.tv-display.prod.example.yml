@@ -1,0 +1,23 @@
+# Merge these entries into the EXISTING find_replace list in parameter.yml.
+# Reviewed TV-only example, not a standalone replacement for the company map.
+# The company map already handles dev workspace -> $workspace.$id.
+# Environment key is lower-case prod, matching the existing Azure DevOps script.
+find_replace:
+  - find_value: "8c4f1204-7d92-4e8c-a705-7283a4be4bb5"
+    replace_value:
+      prod: "$items.Lakehouse.LH_TV_Display.id" # Resolves the existing target; does not deploy it.
+    item_name: ["NB_TV_Display_Export_Parameterized", "NB_PiSignage_Deploy", "PL_TV_Display_Export_Parameterized"]
+
+  - find_value: "Files/TV-Display/config/reports.test.json"
+    replace_value:
+      prod: "Files/TV-Display/config/reports.prod.json"
+    item_name: ["NB_TV_Display_Export_Parameterized", "NB_PiSignage_Deploy", "PL_TV_Display_Export_Parameterized"]
+
+# Renaming dev LH_TV_Display_Pilot to LH_TV_Display does NOT change its GUID above.
+# Expected resolved prod ID: 0aa31311-c887-4f14-9a9a-dbc1b2830c16.
+# Validate resolution against the installed fabric-cicd version before release.
+# Do not map credentials or report/model IDs by a blanket text substitution.
+# Validate the explicit target mappings with validate_production_mapping().
+# Actual notebook-local credential reference differs from Manage connections ID.
+# Deploy SQL objects: false. Do not build/extract DW_Gold.zip or publish a DACPAC.
+# Do not run the shared broad publish/unpublish workflow for a TV-only release.

@@ -43,6 +43,7 @@ class Api:
         if path.startswith('/playlists/'):return copy.deepcopy(self.playlist)
         if path=='/groups/g1':return copy.deepcopy(self.group)
         if path=='/groups':return [copy.deepcopy(self.group)]
+        if path.startswith('/files/'):return {'name':path.split('/')[-1]}
         if path.startswith('/players?'):return {'count':1,'pages':1,'objects':[{'name':'VinsonPi02','group':'g1','isConnected':True}]}
         raise AssertionError(path)
     def call(self,method,path,files=None):
@@ -111,6 +112,14 @@ class Tests(unittest.TestCase):
         with self.assertRaises(DeliveryError):deliver_batch(api,store,m,images,p)
         self.assertEqual(api.playlist,before)
         with self.assertRaises(DeliveryError):deliver_batch(api,store,m,images,p)
+    def test_unregistered_upload_preserves_previous_playlist(self):
+        from unittest.mock import patch
+        class Unregistered(Api):
+            def get(self,path):return {} if path.startswith('/files/') else super().get(path)
+        p,m,c,images=fixture();p['DRY_RUN']=False;api=Unregistered();before=copy.deepcopy(api.playlist)
+        with patch('pisignage_deploy.time.sleep'):
+            with self.assertRaises(DeliveryError):deliver_batch(api,Store(),m,images,p)
+        self.assertEqual(api.playlist,before)
     def test_group_membership_is_checked(self):
         p,m,c,images=fixture();p['EXPECTED_PLAYER_NAMES_JSON']='["OtherPlayer"]'
         with self.assertRaises(DeliveryError):deliver_batch(Api(),Store(),m,images,p)
