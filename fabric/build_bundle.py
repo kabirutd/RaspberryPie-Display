@@ -1,6 +1,6 @@
 """Build portable notebook/pipeline artifacts and a private, environment-specific bundle.
 
-Run with --help. The input is the JSON downloaded from requirements-form.html.
+Run with --help. The input is the JSON downloaded from docs/requirements-form.html.
 No authentication or network operations occur here.
 """
 from __future__ import annotations
