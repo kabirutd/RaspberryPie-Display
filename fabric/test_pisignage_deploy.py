@@ -43,6 +43,7 @@ class Api:
         if path.startswith('/playlists/'):return copy.deepcopy(self.playlist)
         if path=='/groups/g1':return copy.deepcopy(self.group)
         if path=='/groups':return [copy.deepcopy(self.group)]
+        if path=='/files':return {'files':[]}
         if path.startswith('/files/'):return {'name':path.split('/')[-1]}
         if path.startswith('/players?'):return {'count':1,'pages':1,'objects':[{'name':'VinsonPi02','group':'g1','isConnected':True}]}
         raise AssertionError(path)
@@ -70,9 +71,16 @@ class Tests(unittest.TestCase):
     def test_asset_name_has_central_batch_timestamp_and_stable_repeat(self):
         p,m,c,images=fixture();m['exportedAtUtc']='2026-12-09T02:12:34Z'
         name=asset_filename(m,images[0])
-        self.assertIn('one-20261208-201234-',name)
+        self.assertEqual(name,'fabric-tv-one-20261208-201234.png')
         self.assertEqual(name,asset_filename(m,images[0]))
-        m['runId']='another-batch';self.assertNotEqual(name,asset_filename(m,images[0]))
+        m['runId']='another-batch';self.assertEqual(name,asset_filename(m,images[0]))
+    def test_existing_timestamp_name_blocks_before_upload(self):
+        class Collision(Api):
+            def get(self,path):
+                return {'files':[asset_filename(m,images[0])]} if path=='/files' else super().get(path)
+        p,m,c,images=fixture();p['DRY_RUN']=False;api=Collision()
+        with self.assertRaises(DeliveryError):deliver_batch(api,Store(),m,images,p)
+        self.assertEqual(api.mutations,[])
     def test_changed_accepted_manifest_is_held_for_reconciliation(self):
         p,m,c,images=fixture();p['DRY_RUN']=False;api=Api();store=Store()
         deliver_batch(api,store,m,images,p)

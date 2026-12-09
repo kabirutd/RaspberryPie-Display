@@ -236,8 +236,7 @@ def asset_filename(manifest, image):
         raise DeliveryError('Batch timestamp must include its time zone')
     central_stamp = stamp.astimezone(ZoneInfo('America/Chicago')).strftime('%Y%m%d-%H%M%S')
     logical_name = Path(image['imageName']).stem[:96]
-    tag = hashlib.sha256((manifest['runId'] + image['imageName']).encode()).hexdigest()[:12]
-    return f"fabric-tv-{logical_name}-{central_stamp}-{tag}-{image['sha256'][:12]}.png"
+    return f"fabric-tv-{logical_name}-{central_stamp}.png"
 
 
 def deliver_batch(api, store, manifest, images, p):
@@ -258,6 +257,13 @@ def deliver_batch(api, store, manifest, images, p):
                     and record.get('sourceHash') == fingerprint(manifest)):
                 return {**result, 'status':'PreviouslyAccepted'}
             raise DeliveryError('Previous attempt needs reconciliation; no automatic repeat of writes')
+        filenames = [asset_filename(manifest, image) for image in images]
+        inventory = api.get('/files')
+        existing = inventory.get('files') if isinstance(inventory, dict) else None
+        if not isinstance(existing, list) or any(not isinstance(name, str) for name in existing):
+            raise DeliveryError('Cannot verify existing asset names; playlist preserved')
+        if len(set(filenames)) != len(filenames) or set(filenames).intersection(existing):
+            raise DeliveryError('Asset filename collision; generate a new batch before delivery')
         record = {'status':'Prepared', 'sourceHash':fingerprint(manifest), 'previousPlaylist':playlist,
                   'previousGroup':group, 'runId':manifest['runId'], 'newAssets':[]}
         store.write(path, record)
@@ -271,7 +277,7 @@ def deliver_batch(api, store, manifest, images, p):
             if not isinstance(records, list) or len(records) != 1:
                 raise DeliveryError('Unexpected upload registration response')
             assigned = records[0].get('name') or records[0].get('filename')
-            if not isinstance(assigned, str) or not assigned.startswith('fabric-tv-') or not re.fullmatch(r'[A-Za-z0-9._-]+\.png', assigned):
+            if assigned != filename or not re.fullmatch(r'[A-Za-z0-9._-]+\.png', assigned):
                 raise DeliveryError('Unexpected assigned asset name')
             if int(records[0].get('size', -1)) != len(image['payload']):
                 raise DeliveryError('Upload size mismatch')
