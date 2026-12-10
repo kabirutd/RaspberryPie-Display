@@ -5,7 +5,8 @@ extend:
   - ".deploy/tv-display.parameters.yml"
 
 # Full scoped template and TV-only workflow: fabric/azure-devops/.
-# Azure DevOps draft PR 195; not merged or deployed.
+# Azure DevOps PR 195 is merged. Optional pipeline 27 validates; publication was canceled.
+# The tested Fabric promotion remains the current release path.
 # Existing prod IDs avoid publishing LH_TV_Display or DW_Gold.
 # JSONPath rules preserve Bool/Int types and a STRING JSON roster.
 # Notebook patterns match unique column-zero assignments, not function arguments.
