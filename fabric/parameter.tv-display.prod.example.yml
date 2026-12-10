@@ -1,34 +1,16 @@
-# Merge these entries into the EXISTING find_replace list in parameter.yml.
-# Reviewed TV-only example, not a standalone replacement for the company map.
-# The company map already handles dev workspace -> $workspace.$id.
-# Environment key is lower-case prod, matching the existing Azure DevOps script.
-find_replace:
-  - find_value: "8c4f1204-7d92-4e8c-a705-7283a4be4bb5"
-    replace_value:
-      prod: "$items.Lakehouse.LH_TV_Display.id" # Resolves the existing target; does not deploy it.
-    item_name: ["NB_TV_Display_Export_Parameterized", "NB_PiSignage_Deploy", "PL_TV_Display_Export_Parameterized"]
+# Append/merge this extend entry into the EXISTING company root parameter.yml.
+# Keep existing find_replace entries unchanged; this is not a root replacement.
+# Copy fabric/azure-devops/tv-display.parameters.yml into .deploy/ in that repo.
+extend:
+  - ".deploy/tv-display.parameters.yml"
 
-  - find_value: "Files/TV-Display/config/reports.test.json"
-    replace_value:
-      prod: "Files/TV-Display/config/reports.prod.json"
-    item_name: ["NB_TV_Display_Export_Parameterized", "NB_PiSignage_Deploy", "PL_TV_Display_Export_Parameterized"]
-
-# Renaming dev LH_TV_Display_Pilot to LH_TV_Display does NOT change its GUID above.
-# Expected resolved prod ID: 0aa31311-c887-4f14-9a9a-dbc1b2830c16.
-# Validate resolution against the installed fabric-cicd version before release.
-# Do not map credentials or report/model IDs by a blanket text substitution.
-# Validate the explicit target mappings with validate_production_mapping().
-# Actual notebook-local credential reference differs from Manage connections ID.
-# Deploy SQL objects: false. Do not build/extract DW_Gold.zip or publish a DACPAC.
-# Do not run the shared broad publish/unpublish workflow for a TV-only release.
-# December 9: these two replacements alone are NOT a complete TV promotion.
-# Apply the reviewed prod profile in pisignage-targets.json to the notebook and
-# build_pisignage_deploy.pipeline(), then validate_production_mapping() with the
-# complete resource map and piSignageTarget before publishing/read-back.
-# In particular dev stages an UNASSIGNED pilot playlist (DEPLOY_GROUP=false),
-# whereas prod deploys Operations to PowerBI-Reports / VinsonPi02 (true).
-# Keep pisignage_players_json a String containing JSON text, not a JSON array;
-# the notebook activity must retain its explicit @string(...) conversion.
-# Preserve the existing shared default-group assignment; whitelist it explicitly.
-# Cleanup: pipeline Bool enabled, Int keep=2, Int max=50; standalone dry-run default.
-# Never publish an unmapped dev notebook directly through the broad shared CI job.
+# Full scoped template and TV-only workflow: fabric/azure-devops/.
+# Azure DevOps draft PR 195; not merged or deployed.
+# Existing prod IDs avoid publishing LH_TV_Display or DW_Gold.
+# JSONPath rules preserve Bool/Int types and a STRING JSON roster.
+# Notebook patterns match unique column-zero assignments, not function arguments.
+# Prod: Operations / PowerBI-Reports / VinsonPi02; live pipeline cleanup keeps 2.
+# Standalone notebook defaults remain dry-run true and cleanup false.
+# Use .deploy/deploy-tv-display.yml; publish defaults false and requires dev proof.
+# It stages only 2 TV notebooks + export pipeline; no orphan deletion or SQL.
+# Existing broad deploy-to-fabric files remain unchanged and are not the TV path.

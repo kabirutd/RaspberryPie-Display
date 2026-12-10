@@ -70,7 +70,7 @@ def validate_mapped(contents):
     deploy = constants(contents['NB_PiSignage_Deploy'])
     export = constants(contents['NB_TV_Display_Export_Parameterized'])
     pipeline = json.loads(contents['PL_TV_Display_Export_Parameterized'])
-    defaults = {k: v['defaultValue'] for k, v in pipeline['properties']['parameters'].items()}
+    defaults = {k: v.get('defaultValue') for k, v in pipeline['properties']['parameters'].items()}
     expected = {
         'ENVIRONMENT': 'prod', 'SOURCE_WORKSPACE_ID': WORKSPACE, 'SOURCE_LAKEHOUSE_ID': LAKEHOUSE,
         'SOURCE_FILES_PATH': 'Files/TV-Display', 'REPORT_CONFIG_PATH': 'Files/TV-Display/config/reports.prod.json',
