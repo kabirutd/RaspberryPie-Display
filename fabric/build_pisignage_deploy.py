@@ -54,6 +54,7 @@ def pipeline(content, notebook_id, workspace_id, target, email_template, email_p
     for k in ('freshness_required','freshness_retry_enabled'):
         params[k]['defaultValue'] = 'true'
     additions = {
+        'freshness_override':('Bool',False), 'freshness_override_reason':('String',''),
         'pisignage_dry_run':('Bool',True), 'pisignage_enabled':('Bool',True),
         'pisignage_base_url':('String',target['BASE_URL']), 'pisignage_username':('String',target['USERNAME']),
         'pisignage_connection_id':('String',target['CREDENTIAL_CONNECTION_ID']),
@@ -74,6 +75,8 @@ def pipeline(content, notebook_id, workspace_id, target, email_template, email_p
     def expression(value, kind='string'):
         return {'value':{'value':value,'type':'Expression'},'type':kind}
     mapping = {
+        'FRESHNESS_OVERRIDE':expression('@pipeline().parameters.freshness_override','bool'),
+        'FRESHNESS_OVERRIDE_REASON':expression('@string(pipeline().parameters.freshness_override_reason)'),
         'ENABLED':expression("@and(equals(pipeline().parameters.mode,'export'),pipeline().parameters.pisignage_enabled)",'bool'),
         'DRY_RUN':expression('@pipeline().parameters.pisignage_dry_run','bool'),
         'ENVIRONMENT':expression('@pipeline().parameters.environment'),

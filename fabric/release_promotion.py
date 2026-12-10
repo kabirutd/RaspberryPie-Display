@@ -50,6 +50,8 @@ def pipeline_for_target(source,parameters,workspace,notebook):
     expected={key:{'value':{'value':f'@string(pipeline().parameters.{key})','type':'Expression'},
                    'type':'string'} for key in parameters}
     expected['pipeline_run_id']={'value':{'value':'@pipeline().RunId','type':'Expression'},'type':'string'}
+    if 'pipeline_id' in parameters:
+        expected['pipeline_id']={'value':{'value':'@pipeline().Pipeline','type':'Expression'},'type':'string'}
     if activity['typeProperties']['parameters']!=expected:
         raise ValueError('Unexpected notebook activity parameter expressions')
     policy=activity['policy']

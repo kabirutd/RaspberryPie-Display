@@ -28,6 +28,7 @@ DEFAULTS = {
     "freshness_wait_seconds": "600", "freshness_poll_seconds": "30",
     "freshness_retry_enabled": "true", "freshness_retry_cutoff": "09:00",
     "freshness_retry_delay_seconds": "900",
+    "freshness_override": "false", "freshness_override_reason": "", "pipeline_id": "",
 }
 
 RUNTIME = '''import json
@@ -63,6 +64,19 @@ config = store.read_json(config_uri)
 overrides = json.loads(report_overrides_json)
 if not isinstance(overrides, dict):
     raise ValueError("report_overrides_json must be an object")
+# Verify the actual Fabric job metadata, rather than trusting a caller-supplied
+# trigger label. A scheduled job cannot request the manual freshness override.
+manual_run_verified = False
+if as_bool(freshness_override):
+    import requests
+    metadata_url = ("https://api.fabric.microsoft.com/v1/workspaces/" +
+                    guid(output_workspace_id) + "/items/" + guid(pipeline_id) +
+                    "/jobs/instances/" + guid(pipeline_run_id))
+    metadata_response = requests.get(metadata_url, timeout=60, allow_redirects=False,
+        headers={"Authorization": "Bearer " + get_powerbi_token()})
+    if metadata_response.status_code != 200:
+        raise ExportError("Cannot verify manual invocation; freshness override blocked")
+    manual_run_verified = metadata_response.json().get("invokeType") == "Manual"
 result = run_exports(
     config, PowerBIClient(get_powerbi_token), store,
     mode=mode, upstream_ready=upstream_ready, environment=environment,
@@ -73,6 +87,8 @@ result = run_exports(
     freshness_wait_seconds=freshness_wait_seconds, freshness_poll_seconds=freshness_poll_seconds,
     freshness_retry_enabled=freshness_retry_enabled, freshness_retry_cutoff=freshness_retry_cutoff,
     freshness_retry_delay_seconds=freshness_retry_delay_seconds,
+    freshness_override=freshness_override, freshness_override_reason=freshness_override_reason,
+    manual_run_verified=manual_run_verified,
 )
 print(json.dumps(result, indent=2))
 notebookutils.notebook.exit(json.dumps(result))
@@ -117,6 +133,7 @@ def pipeline(parameters, notebook_workspace_id="__NOTEBOOK_WORKSPACE_ID__", note
     activity_params = {key: {"value": {"value": f"@string(pipeline().parameters.{key})", "type": "Expression"},
                              "type": "string"} for key in parameters}
     activity_params["pipeline_run_id"] = {"value": {"value": "@pipeline().RunId", "type": "Expression"}, "type": "string"}
+    activity_params["pipeline_id"] = {"value": {"value": "@pipeline().Pipeline", "type": "Expression"}, "type": "string"}
     return {"properties": {
         "description": "Validate or export configured report pages to OneLake; no piSignage delivery yet.",
         "parameters": params,

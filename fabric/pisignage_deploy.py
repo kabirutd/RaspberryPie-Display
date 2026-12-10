@@ -26,6 +26,7 @@ PARAMETERS = {
     'DEPLOY_GROUP': True, 'ALLOWED_PLAYLIST_GROUP_IDS_JSON': '[]',
     'STATE_FILES_PATH': 'Files/TV-Display', 'CLEANUP_ENABLED': False,
     'CLEANUP_KEEP_BATCHES': 2, 'CLEANUP_MAX_DELETE_FILES': 50,
+    'FRESHNESS_OVERRIDE': False, 'FRESHNESS_OVERRIDE_REASON': '',
 }
 
 
@@ -39,7 +40,7 @@ def boolean(value):
 def validate_parameters(values):
     p = {**PARAMETERS, **values}
     boolean(p['DRY_RUN'])
-    for key in ('DEPLOY_GROUP', 'CLEANUP_ENABLED'):
+    for key in ('DEPLOY_GROUP', 'CLEANUP_ENABLED', 'FRESHNESS_OVERRIDE'):
         if type(p[key]) is not bool:
             raise ValueError(key + ' must be a Boolean')
     if p['ENVIRONMENT'] not in {'test', 'prod'}:
@@ -89,10 +90,30 @@ def validate_fresh_batch(manifest, report_config, p, now=None):
     actual = [r['imageName'] for r in manifest['images']]
     if len(actual) != len(configured) or set(actual) != set(configured):
         raise DeliveryError('Batch does not contain exactly the configured images')
+    configured_rows = {r['imageName']: r for r in report_config['images'] if r.get('enabled', True)}
+    for image in manifest['images']:
+        expected = configured_rows[image['imageName']]
+        if any(expected.get(key) and image.get(key) != expected[key]
+               for key in ('reportId', 'workspaceId', 'pageId')):
+            raise DeliveryError('Image report/page mapping does not match the configured source')
     if p['PIPELINE_RUN_ID'] and manifest.get('pipelineRunId') != p['PIPELINE_RUN_ID']:
         raise DeliveryError('Batch belongs to a different pipeline run')
     if p['RUN_ID'] and manifest['runId'] != p['RUN_ID']:
         raise DeliveryError('Batch ID mismatch')
+    validation = manifest.get('freshnessValidation', {})
+    if p.get('FRESHNESS_OVERRIDE', False):
+        reason = str(p.get('FRESHNESS_OVERRIDE_REASON', '')).strip()
+        if (not p['PIPELINE_RUN_ID'] or not p['RUN_ID'] or not 1 <= len(reason) <= 500 or
+                validation.get('mode') != 'manual_override' or
+                validation.get('status') != 'SkippedByExplicitOverride' or
+                validation.get('manualRunVerified') is not True or
+                validation.get('pipelineRunId') != p['PIPELINE_RUN_ID'] or
+                validation.get('reason') != reason or
+                validation.get('expectedDateCentral') != today):
+            raise DeliveryError('Manual freshness override evidence is missing or does not match this run')
+        return
+    if validation.get('mode') == 'manual_override':
+        raise DeliveryError('This batch requires the matching explicit manual freshness override')
     # Match nested watermarks and fallback names used by the export engine.
     from collections import Counter
     exported_reports = {r.get('reportId') for r in manifest['images']}

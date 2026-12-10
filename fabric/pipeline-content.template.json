@@ -105,6 +105,18 @@
       "freshness_retry_delay_seconds": {
         "type": "String",
         "defaultValue": "900"
+      },
+      "freshness_override": {
+        "type": "String",
+        "defaultValue": "false"
+      },
+      "freshness_override_reason": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "pipeline_id": {
+        "type": "String",
+        "defaultValue": ""
       }
     },
     "activities": [
@@ -305,6 +317,27 @@
             "freshness_retry_delay_seconds": {
               "value": {
                 "value": "@string(pipeline().parameters.freshness_retry_delay_seconds)",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "freshness_override": {
+              "value": {
+                "value": "@string(pipeline().parameters.freshness_override)",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "freshness_override_reason": {
+              "value": {
+                "value": "@string(pipeline().parameters.freshness_override_reason)",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "pipeline_id": {
+              "value": {
+                "value": "@pipeline().Pipeline",
                 "type": "Expression"
               },
               "type": "string"

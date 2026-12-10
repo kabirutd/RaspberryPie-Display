@@ -589,7 +589,7 @@ def check_freshness(rows, config, client, *, time_zone="America/Chicago", wait_s
 
 def publish_batch(rows, client, store, environment="test", timeout_seconds=1200,
                   poll_seconds=10, pipeline_run_id="", run_id=None, freshness=None,
-                  before_publish=None):
+                  before_publish=None, freshness_validation=None):
     run_id = run_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:12]
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", run_id):
         raise ValueError("Invalid run ID")
@@ -599,6 +599,8 @@ def publish_batch(rows, client, store, environment="test", timeout_seconds=1200,
                 "exportedAtUtc": datetime.now(timezone.utc).isoformat(), "images": []}
     if freshness is not None:
         manifest["freshness"] = {"beforeExport": freshness}
+    if freshness_validation is not None:
+        manifest["freshnessValidation"] = freshness_validation
     try:
         # Download and validate the full set before writing any display images.
         with tempfile.TemporaryDirectory() as directory:
@@ -645,7 +647,9 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
                 freshness_required=False, freshness_timezone="America/Chicago",
                 freshness_wait_seconds=0, freshness_poll_seconds=30,
                 freshness_retry_enabled=False, freshness_retry_cutoff="09:00",
-                freshness_retry_delay_seconds=900, retry_now=None):
+                freshness_retry_delay_seconds=900, retry_now=None,
+                freshness_override=False, freshness_override_reason="",
+                manual_run_verified=False):
     if mode not in {"validate", "freshness", "export"}:
         raise ValueError("mode must be validate, freshness, or export")
     timeout_seconds, poll_seconds = int(timeout_seconds), int(poll_seconds)
@@ -654,11 +658,27 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
     settings = config.get("settings", {})
     if config.get("environment", environment) != environment:
         raise ValueError("The configuration environment does not match this run")
+    override = as_bool(freshness_override)
+    reason = str(freshness_override_reason).strip()
+    validation = None
+    if override:
+        if mode != "export" or manual_run_verified is not True or not pipeline_run_id:
+            raise ValueError("Freshness override requires a verified manual pipeline run")
+        guid(pipeline_run_id, "Pipeline run")
+        if not 1 <= len(reason) <= 500:
+            raise ValueError("Supply a freshness override reason (1–500 characters)")
+        validation = {"mode": "manual_override", "status": "SkippedByExplicitOverride",
+                      "reason": reason, "manualRunVerified": True,
+                      "pipelineRunId": pipeline_run_id,
+                      "expectedDateCentral": datetime.now(timezone.utc).astimezone(
+                          ZoneInfo("America/Chicago")).date().isoformat()}
+    elif mode == "export" and pipeline_run_id and not as_bool(freshness_required):
+        raise ValueError("Keep freshness_required=true; use the explicit manual freshness override instead")
     require_ready = as_bool(config.get("requireUpstreamSuccess", settings.get("waitForIngestion", True)))
     if mode == "export" and require_ready and not as_bool(upstream_ready):
         raise ValueError("Upstream readiness is required. Wire a successful ingestion dependency or confirm readiness for a manual test.")
     retry = None
-    if mode == "export" and as_bool(freshness_retry_enabled):
+    if mode == "export" and as_bool(freshness_retry_enabled) and not override:
         if not as_bool(freshness_required):
             raise ValueError("Automatic stale-data retries require the freshness guard")
         retry = MorningRetry(store, pipeline_run_id, freshness_retry_cutoff,
@@ -670,7 +690,7 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
         ], "note": "Page lookup only; no PNG exports, writes, or data-freshness guarantee"}
     freshness = None
     guard = None
-    if as_bool(freshness_required) or mode == "freshness":
+    if (as_bool(freshness_required) and not override) or mode == "freshness":
         def guard():
             return check_freshness(rows, config, client, time_zone=freshness_timezone,
                 wait_seconds=freshness_wait_seconds, poll_seconds=freshness_poll_seconds,
@@ -685,7 +705,8 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
         return {"mode": "freshness", "status": "FreshnessVerified", "imageCount": len(rows),
                 "freshness": freshness, "imagesExported": False}
     manifest = publish_batch(rows, client, store, environment, timeout_seconds, poll_seconds,
-                             pipeline_run_id, freshness=freshness, before_publish=guard)
+                             pipeline_run_id, freshness=freshness, before_publish=guard,
+                             freshness_validation=validation)
     if retry:
         retry.completed()
     return {"mode": "export", "runId": manifest["runId"], "imageCount": len(manifest["images"]),
