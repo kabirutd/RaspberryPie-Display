@@ -21,6 +21,9 @@ class FinalFallbackTests(unittest.TestCase):
         completed=Response(data={'value':[{'requestId':R,'status':'Completed'},{'requestId':refresh_id,'status':'Completed'}]})
         client=PowerBIClient(lambda:'fake',Session(accepted,completed))
         self.assertEqual(client.refresh_model(W,R)['requestId'],refresh_id)
+        accepted.headers={'RequestId':refresh_id}
+        client=PowerBIClient(lambda:'fake',Session(accepted,completed))
+        self.assertEqual(client.refresh_model(W,R)['requestId'],refresh_id)
         failed=Response(data={'value':[{'requestId':refresh_id,'status':'Failed'}]})
         client=PowerBIClient(lambda:'fake',Session(accepted,failed))
         with self.assertRaises(ExportError):client.refresh_model(W,R)

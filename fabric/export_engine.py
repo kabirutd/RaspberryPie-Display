@@ -365,13 +365,20 @@ class PowerBIClient:
         """Frame the existing model and wait for this exact accepted refresh request."""
         base = f'/groups/{guid(workspace)}/datasets/{guid(dataset)}/refreshes'
         response = self.request('POST', base, {'notifyOption': 'NoNotification'})
-        location = response.headers.get('Location', '')
-        request_id = guid(location.rstrip('/').split('/')[-1] if location else
-                          response.headers.get('x-ms-request-id', ''), 'Model refresh request')
+        headers = {k.lower(): v for k,v in response.headers.items()}
+        location = headers.get('location', '')
+        request_id = None
+        for value in [location.rstrip('/').split('/')[-1], headers.get('requestid',''), headers.get('x-ms-request-id','')]:
+            try:
+                request_id = guid(value, 'Model refresh request'); break
+            except ValueError:
+                continue
+        if request_id is None:
+            raise ExportError('Accepted model refresh has no verifiable request ID; inspect refresh history')
         deadline = self.clock() + timeout_seconds
         while self.clock() < deadline:
             history = self.request('GET', base + '?$top=10').json().get('value', [])
-            matching = [item for item in history if item.get('requestId') == request_id]
+            matching = [item for item in history if str(item.get('requestId','')).lower() == request_id]
             if len(matching) > 1:
                 raise ExportError('Ambiguous model refresh history')
             if matching:
