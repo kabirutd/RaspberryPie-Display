@@ -6,7 +6,7 @@ import re
 import tempfile
 import time
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
@@ -27,6 +27,7 @@ PARAMETERS = {
     'STATE_FILES_PATH': 'Files/TV-Display', 'CLEANUP_ENABLED': False,
     'CLEANUP_KEEP_BATCHES': 2, 'CLEANUP_MAX_DELETE_FILES': 50,
     'FRESHNESS_OVERRIDE': False, 'FRESHNESS_OVERRIDE_REASON': '',
+    'FRESHNESS_FINAL_FALLBACK_ENABLED': False, 'FRESHNESS_FINAL_FALLBACK_MAX_AGE_DAYS': 2,
 }
 
 
@@ -40,7 +41,7 @@ def boolean(value):
 def validate_parameters(values):
     p = {**PARAMETERS, **values}
     boolean(p['DRY_RUN'])
-    for key in ('DEPLOY_GROUP', 'CLEANUP_ENABLED', 'FRESHNESS_OVERRIDE'):
+    for key in ('DEPLOY_GROUP', 'CLEANUP_ENABLED', 'FRESHNESS_OVERRIDE', 'FRESHNESS_FINAL_FALLBACK_ENABLED'):
         if type(p[key]) is not bool:
             raise ValueError(key + ' must be a Boolean')
     if p['ENVIRONMENT'] not in {'test', 'prod'}:
@@ -79,10 +80,12 @@ def validate_parameters(values):
         raise ValueError('Invalid SLIDE_SECONDS')
     if not 0 < float(p['MAX_SOURCE_AGE_HOURS']) <= 24:
         raise ValueError('Source age must be at most 24 hours')
+    if type(p['FRESHNESS_FINAL_FALLBACK_MAX_AGE_DAYS']) is not int or not 0 <= p['FRESHNESS_FINAL_FALLBACK_MAX_AGE_DAYS'] <= 2:
+        raise ValueError('Final stale fallback permits at most two Central calendar days')
     return p
 
 
-def validate_fresh_batch(manifest, report_config, p, now=None):
+def validate_fresh_batch(manifest, report_config, p, now=None, read_json=None):
     today = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo('America/Chicago')).date().isoformat()
     if report_config.get('environment') != p['ENVIRONMENT']:
         raise DeliveryError('Report configuration environment mismatch')
@@ -114,9 +117,39 @@ def validate_fresh_batch(manifest, report_config, p, now=None):
         return
     if validation.get('mode') == 'manual_override':
         raise DeliveryError('This batch requires the matching explicit manual freshness override')
+    fallback = validation.get('mode') == 'final_stale_fallback'
+    if fallback:
+        try:
+            moment = datetime.fromisoformat(validation['decisionAtUtc']).astimezone(ZoneInfo('America/Chicago'))
+            hour, minute = map(int, validation['cutoffCentral'].split(':'))
+            cutoff = moment.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            attempt = validation['retryAttempt']
+            terminal = (type(attempt) is int and 1 <= attempt <= 4 and
+                (attempt == 4 or moment + timedelta(seconds=validation['delaySeconds']) >= cutoff))
+            if (not p.get('FRESHNESS_FINAL_FALLBACK_ENABLED') or not terminal or
+                    validation.get('status') != 'PublishedWithStaleData' or
+                    validation.get('pipelineRunId') != p['PIPELINE_RUN_ID'] or
+                    not p['PIPELINE_RUN_ID'] or not p['RUN_ID'] or
+                    validation.get('expectedDateCentral') != today or moment.date().isoformat() != today or
+                    validation.get('maxDataAgeDays') != p['FRESHNESS_FINAL_FALLBACK_MAX_AGE_DAYS'] or
+                    not read_json):
+                raise ValueError()
+            retry = read_json('freshness-retries/' + p['PIPELINE_RUN_ID'] + '.json')
+            if (retry.get('status') != 'CompletedWithStaleData' or retry.get('batchId') != manifest['runId'] or
+                    retry.get('businessDateCentral') != today or retry.get('attempt') != attempt or
+                    retry.get('fallback') != validation):
+                raise ValueError()
+        except (KeyError, TypeError, ValueError):
+            raise DeliveryError('Final stale fallback lacks matching terminal-attempt evidence') from None
     # Match nested watermarks and fallback names used by the export engine.
     from collections import Counter
     exported_reports = {r.get('reportId') for r in manifest['images']}
+    exempt = report_config.get('freshnessExemptReports', [])
+    exempt_ids = {r.get('reportId') for r in exempt}
+    if (len(exempt_ids) != len(exempt) or not exempt_ids.issubset(exported_reports) or
+            any(not r.get('reason') or not r.get('datasetId') or not r.get('datasetWorkspaceId') or
+                any(image.get('workspaceId') != r.get('reportWorkspaceId') for image in manifest['images'] if image.get('reportId') == r['reportId']) for r in exempt)):
+        raise DeliveryError('Invalid explicit freshness exemptions')
     rules = []
     for rule in report_config.get('freshnessChecks', []):
         if rule.get('reportId') not in exported_reports:
@@ -126,14 +159,23 @@ def validate_fresh_batch(manifest, report_config, p, now=None):
                           str(watermark.get('name', f'watermark-{index+1}'))))
     if not rules:
         raise DeliveryError('Freshness configuration is missing')
-    if not exported_reports.issubset({r[0] for r in rules}):
+    if exempt_ids.intersection({r[0] for r in rules}):
+        raise DeliveryError('Freshness rules overlap explicit exemptions')
+    if not exported_reports.issubset({r[0] for r in rules} | exempt_ids):
         raise DeliveryError('An exported report is missing freshness rules')
     for phase in ('beforeExport', 'beforePublication'):
         checks = manifest.get('freshness', {}).get(phase, [])
         observed = [(c.get('reportId'), c.get('datasetId'), c.get('checkName')) for c in checks]
         if (Counter(observed) != Counter(rules) or
-                any(c.get('passed') is not True or c.get('expectedDateCentral') != today for c in checks)):
+                any((c.get('passed') is not True and not fallback) or c.get('expectedDateCentral') != today for c in checks)):
             raise DeliveryError('Today’s Central freshness evidence is missing or failed: ' + phase)
+        if fallback:
+            for check in checks:
+                try:
+                    age = (datetime.fromisoformat(today).date() - datetime.fromisoformat(check['dataDateCentral']).date()).days
+                    if not 0 <= age <= p['FRESHNESS_FINAL_FALLBACK_MAX_AGE_DAYS']: raise ValueError()
+                except (KeyError, TypeError, ValueError):
+                    raise DeliveryError('Final stale fallback exceeds approved data age') from None
 
 
 class SourceStore:
@@ -397,7 +439,7 @@ def run_deployment(utils, values):
     with tempfile.TemporaryDirectory() as directory:
         f = Path(directory)/'config.json';utils.fs.cp(config_path, f.as_uri(), False)
         config = json.loads(f.read_text(encoding='utf-8-sig'))
-    validate_fresh_batch(manifest, config, p)
+    validate_fresh_batch(manifest, config, p, read_json=store.read_json)
     connection = utils.connections.getCredential(p['CREDENTIAL_CONNECTION_ID'])
     credential = connection['credential']
     credential = json.loads(credential) if isinstance(credential, str) else credential

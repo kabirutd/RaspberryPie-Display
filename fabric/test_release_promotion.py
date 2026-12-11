@@ -21,6 +21,9 @@ class ReleasePromotionTests(unittest.TestCase):
         cfg['images']=[{'imageName':'one.png'}]
         evidence=[{'checkName':name,'passed':True} for name in ['SAP','WorkOrder','Warehouse']]
         evidence.append({'checkName':'eps-planning-load','passed':True,'sourceVerification':{'passed':True}})
+        cfg['freshnessChecks'][0]['watermarks']=[{'name':e['checkName'],
+            **({'sourceSnapshot':{'reviewed':True}} if e['checkName']=='eps-planning-load' else {})} for e in evidence]
+        for e in evidence:e.update(reportId=R,datasetId=R2)
         manifest={'status':'Succeeded','environment':'test','pipelineRunId':'dev-job',
                   'images':[{'imageName':'one.png'}],
                   'freshness':{'beforeExport':copy.deepcopy(evidence),'beforePublication':copy.deepcopy(evidence)}}

@@ -117,6 +117,18 @@
       "pipeline_id": {
         "type": "String",
         "defaultValue": ""
+      },
+      "freshness_final_fallback_enabled": {
+        "type": "String",
+        "defaultValue": "false"
+      },
+      "freshness_final_fallback_max_age_days": {
+        "type": "String",
+        "defaultValue": "2"
+      },
+      "refresh_models_before_export": {
+        "type": "String",
+        "defaultValue": "false"
       }
     },
     "activities": [
@@ -338,6 +350,27 @@
             "pipeline_id": {
               "value": {
                 "value": "@pipeline().Pipeline",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "freshness_final_fallback_enabled": {
+              "value": {
+                "value": "@string(pipeline().parameters.freshness_final_fallback_enabled)",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "freshness_final_fallback_max_age_days": {
+              "value": {
+                "value": "@string(pipeline().parameters.freshness_final_fallback_max_age_days)",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "refresh_models_before_export": {
+              "value": {
+                "value": "@string(pipeline().parameters.refresh_models_before_export)",
                 "type": "Expression"
               },
               "type": "string"

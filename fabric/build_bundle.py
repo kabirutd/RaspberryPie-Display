@@ -29,6 +29,8 @@ DEFAULTS = {
     "freshness_retry_enabled": "true", "freshness_retry_cutoff": "09:00",
     "freshness_retry_delay_seconds": "900",
     "freshness_override": "false", "freshness_override_reason": "", "pipeline_id": "",
+    "freshness_final_fallback_enabled": "false", "freshness_final_fallback_max_age_days": "2",
+    "refresh_models_before_export": "false",
 }
 
 RUNTIME = '''import json
@@ -67,6 +69,9 @@ if not isinstance(overrides, dict):
 # Verify the actual Fabric job metadata, rather than trusting a caller-supplied
 # trigger label. A scheduled job cannot request the manual freshness override.
 manual_run_verified = False
+if mode == "export" and not as_bool(freshness_required):
+    freshness_override = True
+    freshness_override_reason = str(freshness_override_reason).strip() or "Manual recovery: freshness_required=false"
 if as_bool(freshness_override):
     import requests
     metadata_url = ("https://api.fabric.microsoft.com/v1/workspaces/" +
@@ -89,6 +94,9 @@ result = run_exports(
     freshness_retry_delay_seconds=freshness_retry_delay_seconds,
     freshness_override=freshness_override, freshness_override_reason=freshness_override_reason,
     manual_run_verified=manual_run_verified,
+    freshness_final_fallback_enabled=freshness_final_fallback_enabled,
+    freshness_final_fallback_max_age_days=freshness_final_fallback_max_age_days,
+    refresh_models_before_export=refresh_models_before_export,
 )
 print(json.dumps(result, indent=2))
 notebookutils.notebook.exit(json.dumps(result))

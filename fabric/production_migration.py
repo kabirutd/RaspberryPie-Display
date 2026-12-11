@@ -77,7 +77,7 @@ def set_notebook_parameters(notebook, values):
 def promote_config(source, target_workspace, report_map, extra_watermarks=None):
     config = copy.deepcopy(source)
     config['environment'] = 'prod'
-    config.setdefault('settings',{}).update(timeZone='America/Chicago',dailyTime='07:00')
+    config.setdefault('settings',{}).update(timeZone='America/Chicago')
     for row in config['images']:
         row['reportId'] = report_map[row['reportId']]
         row['workspaceId'] = target_workspace
@@ -92,7 +92,10 @@ def promote_config(source, target_workspace, report_map, extra_watermarks=None):
             rule['watermarks'] = [primary]+copy.deepcopy(extra_watermarks[original])
             for key in ['query','column','sourceTimeZone','valueKind']:
                 rule.pop(key,None)
-    covered = {(r['reportWorkspaceId'],r['reportId']) for r in config['freshnessChecks']}
+    for rule in config.get('freshnessExemptReports',[]):
+        rule['reportId']=report_map[rule['reportId']]
+        rule['reportWorkspaceId']=target_workspace
+    covered = {(r['reportWorkspaceId'],r['reportId']) for r in config['freshnessChecks']+config.get('freshnessExemptReports',[])}
     if any((r['workspaceId'],r['reportId']) not in covered for r in config['images']):
         raise ValueError('Promoted images lack freshness rules')
     return config

@@ -75,9 +75,14 @@ def validate_production_mapping(nb, pipeline, config, mapping):
         raise ValueError('Unexpected production reports')
     if any(r.get('workspaceId')!=mapping['workspaceId'] for r in config['images']):
         raise ValueError('Unexpected report workspace')
-    if any(r.get('datasetWorkspaceId')!=mapping['workspaceId'] or r.get('datasetId') not in mapping['modelIds'] for r in config.get('freshnessChecks',[])):
+    if any(r.get('datasetWorkspaceId')!=mapping['workspaceId'] or r.get('datasetId') not in mapping['modelIds'] for r in config.get('freshnessChecks',[])+config.get('freshnessExemptReports',[])):
         raise ValueError('Unexpected model dependency')
-    for activity in props['activities']:
+    def all_activities(activities):
+        for activity in activities:
+            yield activity
+            for key in ('ifTrueActivities','ifFalseActivities'):
+                yield from all_activities(activity.get('typeProperties',{}).get(key,[]))
+    for activity in all_activities(props['activities']):
         tp=activity.get('typeProperties',{})
         if activity['type']=='TridentNotebook':
             expected_id=mapping['deliveryNotebookId'] if activity['name']=='NB_PiSignage_Deploy' else mapping['exportNotebookId']

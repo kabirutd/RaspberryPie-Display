@@ -45,7 +45,7 @@ def pipeline(content, notebook_id, workspace_id, target, email_template, email_p
     result = copy.deepcopy(content)
     props = result['properties']
     # Updating our tracked activities is repeatable; leave unrelated activities untouched.
-    own = {DELIVERY} | {f'{kind}_{who}' for kind in ('Export_Failed','Delivery_Failed') for who in ('Watchdog','Kabir','Propagate')}
+    own = {DELIVERY, 'Stale_Data_Notice'} | {f'{kind}_{who}' for kind in ('Export_Failed','Delivery_Failed') for who in ('Watchdog','Kabir','Propagate')}
     activities = props['activities'] = [a for a in props['activities'] if a['name'] not in own]
     if len([a for a in activities if a['name']==EXPORT]) != 1:
         raise ValueError('Expected exactly one export activity')
@@ -55,6 +55,8 @@ def pipeline(content, notebook_id, workspace_id, target, email_template, email_p
         params[k]['defaultValue'] = 'true'
     additions = {
         'freshness_override':('Bool',False), 'freshness_override_reason':('String',''),
+        'freshness_final_fallback_enabled':('Bool',False), 'freshness_final_fallback_max_age_days':('Int',2),
+        'stale_notice_enabled':('Bool',True),
         'pisignage_dry_run':('Bool',True), 'pisignage_enabled':('Bool',True),
         'pisignage_base_url':('String',target['BASE_URL']), 'pisignage_username':('String',target['USERNAME']),
         'pisignage_connection_id':('String',target['CREDENTIAL_CONNECTION_ID']),
@@ -75,8 +77,10 @@ def pipeline(content, notebook_id, workspace_id, target, email_template, email_p
     def expression(value, kind='string'):
         return {'value':{'value':value,'type':'Expression'},'type':kind}
     mapping = {
-        'FRESHNESS_OVERRIDE':expression('@pipeline().parameters.freshness_override','bool'),
-        'FRESHNESS_OVERRIDE_REASON':expression('@string(pipeline().parameters.freshness_override_reason)'),
+        'FRESHNESS_OVERRIDE':expression("@or(pipeline().parameters.freshness_override,contains(createArray('false','no','0'),toLower(trim(string(pipeline().parameters.freshness_required)))))",'bool'),
+        'FRESHNESS_OVERRIDE_REASON':expression("@if(and(contains(createArray('false','no','0'),toLower(trim(string(pipeline().parameters.freshness_required)))),empty(trim(string(pipeline().parameters.freshness_override_reason)))),'Manual recovery: freshness_required=false',string(pipeline().parameters.freshness_override_reason))"),
+        'FRESHNESS_FINAL_FALLBACK_ENABLED':expression('@pipeline().parameters.freshness_final_fallback_enabled','bool'),
+        'FRESHNESS_FINAL_FALLBACK_MAX_AGE_DAYS':expression('@int(pipeline().parameters.freshness_final_fallback_max_age_days)','int'),
         'ENABLED':expression("@and(equals(pipeline().parameters.mode,'export'),pipeline().parameters.pisignage_enabled)",'bool'),
         'DRY_RUN':expression('@pipeline().parameters.pisignage_dry_run','bool'),
         'ENVIRONMENT':expression('@pipeline().parameters.environment'),
@@ -123,6 +127,21 @@ def pipeline(content, notebook_id, workspace_id, target, email_template, email_p
             'dependsOn':[{'activity':previous,'dependencyConditions':['Completed']}],
             'typeProperties':{'errorCode':'TV_DISPLAY_'+kind.upper(),
                               'message':'TV display activity failed; inspect secured run logs and notification activity results.'}})
+    notices=[]
+    for who in ('Watchdog','Kabir'):
+        alert=copy.deepcopy(email_template);alert['name']='Stale_Data_'+who
+        alert['dependsOn']=[] if not notices else [{'activity':notices[-1]['name'],'dependencyConditions':['Completed']}]
+        alert['policy'].update(retry=0,secureInput=True,secureOutput=True)
+        alert['typeProperties'].update(workspaceId=workspace_id,pipelineId=email_pipeline_id,waitOnCompletion=True)
+        alert['typeProperties']['parameters']={
+            'ToEmail':{'type':'Expression','value':'@pipeline().parameters.'+('failure_watchdog_email' if who=='Watchdog' else 'failure_owner_email')},
+            'Subject':{'type':'Expression','value':"@concat('[TV export ',pipeline().parameters.environment,'] Published with older Warehouse data')"},
+            'HtmlBody':{'type':'Expression','value':"<h2>TV images published with older Warehouse data</h2><p>The final bounded morning attempt used the approved two-day Central calendar-date fallback. Freshness did not pass. Inspect the immutable manifest for the observed Warehouse date and both checks. OTD dates are advisory under the approved Warehouse-only policy.</p><p>Run: @{pipeline().RunId}</p><p>Batch: @{json(activity('Export_Report_Images_To_OneLake').output.result.exitValue).runId}</p><p>Delivery/API acceptance does not confirm player download or physical playback.</p>"}}
+        notices.append(alert)
+    activities.append({'name':'Stale_Data_Notice','type':'IfCondition',
+        'dependsOn':[{'activity':DELIVERY,'dependencyConditions':['Succeeded']}],
+        'typeProperties':{'expression':{'type':'Expression','value':"@and(pipeline().parameters.stale_notice_enabled,equals(json(activity('Export_Report_Images_To_OneLake').output.result.exitValue).freshnessStatus,'PublishedWithStaleData'))"},
+                          'ifTrueActivities':notices,'ifFalseActivities':[]}})
     return result
 
 

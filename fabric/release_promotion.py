@@ -6,6 +6,7 @@ and production model IDs remain explicit reviewed dependencies in the config.
 import copy
 import base64
 import json
+from collections import Counter
 from production_migration import digest, notebook_parameters, set_notebook_parameters, promote_config
 
 ENVIRONMENT_PARAMETERS = {
@@ -81,11 +82,19 @@ def require_tested_dev_release(expected,notebook,pipeline,config,manifest,job_id
     if len(images)!=len(names) or {r['imageName'] for r in images}!=set(names):
         raise RuntimeError('The validated batch does not contain all configured images')
     freshness=manifest.get('freshness',{})
+    expected_checks=[]
+    snapshot_checks=set()
+    for rule in config['freshnessChecks']:
+        for index,watermark in enumerate(rule.get('watermarks',[rule])):
+            key=(rule['reportId'],rule['datasetId'],str(watermark.get('name',f'watermark-{index+1}')))
+            expected_checks.append(key)
+            if watermark.get('sourceSnapshot'):snapshot_checks.add(key)
+    if not expected_checks:raise RuntimeError('At least one configured source check must pass')
     for phase in ['beforeExport','beforePublication']:
         entries=freshness.get(phase,[])
-        if len(entries)!=4 or not all(e.get('passed') for e in entries):
-            raise RuntimeError('Four source checks must pass before and after rendering')
-        eps=[e for e in entries if e.get('checkName')=='eps-planning-load']
-        if len(eps)!=1 or not eps[0].get('sourceVerification',{}).get('passed'):
-            raise RuntimeError('The dev test must exercise the real EPS source receipt check')
+        observed=[(e.get('reportId'),e.get('datasetId'),e.get('checkName')) for e in entries]
+        if Counter(observed)!=Counter(expected_checks) or not all(e.get('passed') for e in entries):
+            raise RuntimeError('Configured source checks must pass before and after rendering')
+        if any(not e.get('sourceVerification',{}).get('passed') for e,key in zip(entries,observed) if key in snapshot_checks):
+            raise RuntimeError('The dev test must exercise the configured source receipt checks')
     return expected

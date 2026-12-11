@@ -28,6 +28,9 @@ class ExportError(RuntimeError):
 
 class StaleDataError(ExportError):
     """A valid watermark belongs to an earlier Central business date."""
+    def __init__(self, message, evidence=None):
+        super().__init__(message)
+        self.evidence = evidence
 
 
 STALE_RETRY_MARKER = "TV_DISPLAY_STALE_RETRYABLE:"
@@ -36,7 +39,7 @@ STALE_RETRY_MARKER = "TV_DISPLAY_STALE_RETRYABLE:"
 class MorningRetry:
     """Persist activity attempts across Spark sessions; Fabric owns the wait."""
     def __init__(self, store, pipeline_run_id, cutoff="09:00", delay_seconds=900,
-                 now=None):
+                 now=None, allow_final_check=False):
         self.store = store
         self.now = now or (lambda: datetime.now(timezone.utc))
         self.zone = ZoneInfo("America/Chicago")
@@ -54,7 +57,7 @@ class MorningRetry:
         if previous and (previous.get("status") != "Stale" or
                          int(previous["attempt"]) >= 4 or
                          previous["businessDateCentral"] != current.date().isoformat() or
-                         current >= self.deadline(current)):
+                         (current >= self.deadline(current) and not allow_final_check)):
             raise ExportError("Morning retry stopped: cutoff, attempt limit, or prior non-stale attempt")
         self.record.update(attempt=int(self.record["attempt"]) + 1, status="Checking",
                            startedAtUtc=current.astimezone(timezone.utc).isoformat())
@@ -71,19 +74,51 @@ class MorningRetry:
 
     def stale(self, error):
         current = self.instant()
-        eligible = (self.record["attempt"] < 4 and
-                    current.date().isoformat() == self.record["businessDateCentral"] and
-                    current + timedelta(seconds=self.delay) < self.deadline(current))
+        eligible = self.eligible()
         self.record.update(status="Stale" if eligible else "Stopped",
                            checkedAtUtc=current.astimezone(timezone.utc).isoformat())
         self.store.put_json(self.key, self.record)
         if eligible:
-            raise StaleDataError(STALE_RETRY_MARKER + " " + str(error)) from None
+            raise StaleDataError(STALE_RETRY_MARKER + " " + str(error), error.evidence) from None
         raise ExportError("Stale data; morning retry window or attempt limit exhausted") from None
 
-    def completed(self):
-        self.record["status"] = "Completed"
+    def eligible(self):
+        current = self.instant()
+        return (self.record["attempt"] < 4 and
+                    current.date().isoformat() == self.record["businessDateCentral"] and
+                    current + timedelta(seconds=self.delay) < self.deadline(current))
+
+    def completed(self, run_id=None, validation=None):
+        fallback = validation and validation.get('mode') == 'final_stale_fallback'
+        self.record.update(status="CompletedWithStaleData" if fallback else "Completed",
+                           batchId=run_id, fallback=validation if fallback else None)
         self.store.put_json(self.key, self.record)
+
+
+def freshness_exemptions(config):
+    """Explicit report/model bindings whose dates are advisory, never implicit gaps."""
+    result = {}
+    for item in config.get('freshnessExemptReports', []):
+        key = (guid(item['reportWorkspaceId']), guid(item['reportId']))
+        if key in result or not str(item.get('reason', '')).strip():
+            raise ValueError('Freshness exemption must be unique and explained')
+        guid(item['datasetWorkspaceId']); guid(item['datasetId'])
+        result[key] = item
+    return result
+
+
+def validate_stale_dates(evidence, today, max_days):
+    if not evidence:
+        raise ExportError('Final stale fallback requires complete dated evidence')
+    for entry in evidence:
+        try:
+            expected = datetime.fromisoformat(entry['expectedDateCentral']).date()
+            observed = datetime.fromisoformat(entry['dataDateCentral']).date()
+        except (KeyError, TypeError, ValueError):
+            raise ExportError('Final stale fallback has malformed date evidence') from None
+        if expected != today or not 0 <= (today - observed).days <= max_days:
+            raise ExportError('Final stale fallback exceeds the approved Central calendar-day age limit')
+    return evidence
 
 
 def as_bool(value):
@@ -326,6 +361,28 @@ class PowerBIClient:
             raise ExportError("Freshness query must return only the configured watermark column")
         return row["[" + column + "]"]
 
+    def refresh_model(self, workspace, dataset, timeout_seconds=1200, poll_seconds=10):
+        """Frame the existing model and wait for this exact accepted refresh request."""
+        base = f'/groups/{guid(workspace)}/datasets/{guid(dataset)}/refreshes'
+        response = self.request('POST', base, {'notifyOption': 'NoNotification'})
+        location = response.headers.get('Location', '')
+        request_id = guid(location.rstrip('/').split('/')[-1] if location else
+                          response.headers.get('x-ms-request-id', ''), 'Model refresh request')
+        deadline = self.clock() + timeout_seconds
+        while self.clock() < deadline:
+            history = self.request('GET', base + '?$top=10').json().get('value', [])
+            matching = [item for item in history if item.get('requestId') == request_id]
+            if len(matching) > 1:
+                raise ExportError('Ambiguous model refresh history')
+            if matching:
+                status = matching[0].get('status')
+                if status == 'Completed':
+                    return {k: matching[0].get(k) for k in ('requestId','status','startTime','endTime')}
+                if status not in {'Unknown','InProgress','NotStarted'}:
+                    raise ExportError('Model refresh did not complete successfully; inspect Power BI refresh history')
+            self.sleep(min(poll_seconds, max(0, deadline - self.clock())))
+        raise ExportError('Model refresh timed out; no PNG export attempted')
+
     def export(self, row, timeout_seconds=1200, poll_seconds=10):
         base = f"/groups/{row['workspaceId']}/reports/{row['reportId']}"
         response = self.request("POST", base + "/ExportTo", export_payload(row))
@@ -507,9 +564,21 @@ def check_freshness(rows, config, client, *, time_zone="America/Chicago", wait_s
     if not isinstance(rules, list) or not rules:
         raise ExportError("Required freshnessChecks configuration is missing; export blocked")
     expected = {(r["workspaceId"], r["reportId"]) for r in rows}
+    exemptions = freshness_exemptions(config)
+    if set(exemptions) - expected:
+        raise ExportError('Freshness exemption refers to an unexported report')
     selected = []
     for workspace, report in sorted(expected):
         matches = [r for r in rules if r.get("reportWorkspaceId") == workspace and r.get("reportId") == report]
+        exemption = exemptions.get((workspace, report))
+        if exemption:
+            if matches:
+                raise ExportError('A report cannot be both required and exempt from freshness')
+            bound = client.report(workspace, report)
+            if (bound.get('datasetId') != exemption['datasetId'] or
+                    bound.get('datasetWorkspaceId', exemption['datasetWorkspaceId']) != exemption['datasetWorkspaceId']):
+                raise ExportError('Exempt report model binding differs from reviewed configuration')
+            continue
         if len(matches) != 1:
             raise ExportError("Each exported report needs exactly one freshness check")
         rule = matches[0]
@@ -539,6 +608,8 @@ def check_freshness(rows, config, client, *, time_zone="America/Chicago", wait_s
             source_zone = ZoneInfo(watermark.get("sourceTimeZone", "UTC"))
             selected.append(({**watermark, "reportId": rule["reportId"],
                 "datasetId": rule["datasetId"], "name": name}, model_workspace, source_zone, kind))
+    if not selected:
+        raise ExportError('At least one exported report must have a blocking freshness check')
     started = clock()
     while True:
         instant = now() if now else datetime.now(timezone.utc)
@@ -583,13 +654,13 @@ def check_freshness(rows, config, client, *, time_zone="America/Chicago", wait_s
                               " in America/Chicago; model data dates: " +
                               ", ".join(x["checkName"]+"="+x["dataDateCentral"]+
                                         (" ("+x["sourceVerification"]["reason"]+")" if "sourceVerification" in x else "")
-                                        for x in stale))
+                                        for x in stale), evidence=evidence)
         sleep(min(poll_seconds, max(0, wait_seconds - (clock() - started))))
 
 
 def publish_batch(rows, client, store, environment="test", timeout_seconds=1200,
                   poll_seconds=10, pipeline_run_id="", run_id=None, freshness=None,
-                  before_publish=None, freshness_validation=None):
+                  before_publish=None, freshness_validation=None, model_refreshes=None):
     run_id = run_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:12]
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", run_id):
         raise ValueError("Invalid run ID")
@@ -601,6 +672,8 @@ def publish_batch(rows, client, store, environment="test", timeout_seconds=1200,
         manifest["freshness"] = {"beforeExport": freshness}
     if freshness_validation is not None:
         manifest["freshnessValidation"] = freshness_validation
+    if model_refreshes is not None:
+        manifest['modelRefreshes'] = model_refreshes
     try:
         # Download and validate the full set before writing any display images.
         with tempfile.TemporaryDirectory() as directory:
@@ -649,7 +722,8 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
                 freshness_retry_enabled=False, freshness_retry_cutoff="09:00",
                 freshness_retry_delay_seconds=900, retry_now=None,
                 freshness_override=False, freshness_override_reason="",
-                manual_run_verified=False):
+                manual_run_verified=False, freshness_final_fallback_enabled=False,
+                freshness_final_fallback_max_age_days=2, refresh_models_before_export=False):
     if mode not in {"validate", "freshness", "export"}:
         raise ValueError("mode must be validate, freshness, or export")
     timeout_seconds, poll_seconds = int(timeout_seconds), int(poll_seconds)
@@ -659,6 +733,12 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
     if config.get("environment", environment) != environment:
         raise ValueError("The configuration environment does not match this run")
     override = as_bool(freshness_override)
+    fallback_enabled = as_bool(freshness_final_fallback_enabled)
+    max_days = int(freshness_final_fallback_max_age_days)
+    if not 0 <= max_days <= 2:
+        raise ValueError('Final stale fallback is limited to at most two Central calendar days')
+    if mode == 'export' and fallback_enabled and not override and not as_bool(freshness_retry_enabled):
+        raise ValueError('Final stale fallback requires bounded freshness retries')
     reason = str(freshness_override_reason).strip()
     validation = None
     if override:
@@ -674,6 +754,8 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
                           ZoneInfo("America/Chicago")).date().isoformat()}
     elif mode == "export" and pipeline_run_id and not as_bool(freshness_required):
         raise ValueError("Keep freshness_required=true; use the explicit manual freshness override instead")
+    if fallback_enabled and not override:
+        validation = {}
     require_ready = as_bool(config.get("requireUpstreamSuccess", settings.get("waitForIngestion", True)))
     if mode == "export" and require_ready and not as_bool(upstream_ready):
         raise ValueError("Upstream readiness is required. Wire a successful ingestion dependency or confirm readiness for a manual test.")
@@ -682,19 +764,48 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
         if not as_bool(freshness_required):
             raise ValueError("Automatic stale-data retries require the freshness guard")
         retry = MorningRetry(store, pipeline_run_id, freshness_retry_cutoff,
-                             freshness_retry_delay_seconds, retry_now)
+                             freshness_retry_delay_seconds, retry_now, allow_final_check=fallback_enabled)
     rows = resolve_pages(normalize_requirements(config, source_workspace_override, report_overrides), client)
+    refreshes = None
+    if mode == 'export' and as_bool(refresh_models_before_export):
+        declarations = config.get('freshnessChecks', []) + config.get('freshnessExemptReports', [])
+        models = set()
+        for workspace, report in {(r['workspaceId'],r['reportId']) for r in rows}:
+            matches = [r for r in declarations if r.get('reportWorkspaceId') == workspace and r.get('reportId') == report]
+            if len(matches) != 1:
+                raise ExportError('Model refresh requires one explicit model binding per exported report')
+            rule = matches[0]; bound = client.report(workspace,report)
+            if (bound.get('datasetId') != rule['datasetId'] or
+                    bound.get('datasetWorkspaceId', rule['datasetWorkspaceId']) != rule['datasetWorkspaceId']):
+                raise ExportError('Model refresh binding differs from configured report')
+            models.add((guid(rule['datasetWorkspaceId']),guid(rule['datasetId'])))
+        refreshes = [dict(workspaceId=workspace,datasetId=dataset,
+            **client.refresh_model(workspace,dataset,timeout_seconds,poll_seconds)) for workspace,dataset in sorted(models)]
     if mode == "validate":
         return {"mode": "validate", "imageCount": len(rows), "images": [
             {k: row[k] for k in ("imageName", "order", "pageId", "pageName")} for row in rows
-        ], "note": "Page lookup only; no PNG exports, writes, or data-freshness guarantee"}
+        ], "freshnessStatus": "NotChecked", "note": "Page lookup only; no PNG exports, writes, or data-freshness guarantee"}
     freshness = None
     guard = None
     if (as_bool(freshness_required) and not override) or mode == "freshness":
         def guard():
-            return check_freshness(rows, config, client, time_zone=freshness_timezone,
-                wait_seconds=freshness_wait_seconds, poll_seconds=freshness_poll_seconds,
-                read_json=getattr(store,"read_json",None))
+            try:
+                return check_freshness(rows, config, client, time_zone=freshness_timezone,
+                    wait_seconds=0 if validation else freshness_wait_seconds,
+                    poll_seconds=freshness_poll_seconds, read_json=getattr(store,"read_json",None),
+                    now=retry.now if retry else None)
+            except StaleDataError as error:
+                if not (fallback_enabled and retry and not retry.eligible()):
+                    raise
+                current = retry.instant()
+                evidence = validate_stale_dates(error.evidence, current.date(), max_days)
+                validation.update(mode='final_stale_fallback', status='PublishedWithStaleData',
+                    maxDataAgeDays=max_days, expectedDateCentral=current.date().isoformat(),
+                    pipelineRunId=pipeline_run_id, retryAttempt=retry.record['attempt'],
+                    cutoffCentral=freshness_retry_cutoff, delaySeconds=retry.delay,
+                    decisionAtUtc=current.astimezone(timezone.utc).isoformat(),
+                    reason='AttemptLimit' if retry.record['attempt'] >= 4 else 'RetryCutoff')
+                return evidence
         try:
             freshness = guard()
         except StaleDataError as error:
@@ -703,11 +814,12 @@ def run_exports(config, client, store, *, mode="validate", upstream_ready=False,
             raise
     if mode == "freshness":
         return {"mode": "freshness", "status": "FreshnessVerified", "imageCount": len(rows),
-                "freshness": freshness, "imagesExported": False}
+                "freshness": freshness, "freshnessStatus": "Fresh", "imagesExported": False}
     manifest = publish_batch(rows, client, store, environment, timeout_seconds, poll_seconds,
                              pipeline_run_id, freshness=freshness, before_publish=guard,
-                             freshness_validation=validation)
+                             freshness_validation=validation, model_refreshes=refreshes)
     if retry:
-        retry.completed()
+        retry.completed(manifest['runId'], validation)
     return {"mode": "export", "runId": manifest["runId"], "imageCount": len(manifest["images"]),
+            "freshnessStatus": (validation or {}).get('status', 'Fresh'),
             "manifestPath": f"runs/{manifest['runId']}/manifest.json"}
