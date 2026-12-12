@@ -1,6 +1,6 @@
 {
   "properties": {
-    "description": "UNDEPLOYED separate gallery candidate. No schedule or TV references. Staging is not publication.",
+    "description": "UNDEPLOYED separate gallery candidate. No schedule or TV references. Upload may publish; page acceptance remains separate.",
     "parameters": {
       "ENVIRONMENT": {
         "type": "String",
@@ -13,6 +13,18 @@
       "BATCH_ID": {
         "type": "String",
         "defaultValue": ""
+      },
+      "RESOLVE_LATEST_BATCH": {
+        "type": "Bool",
+        "defaultValue": true
+      },
+      "SOURCE_WAIT_SECONDS": {
+        "type": "Int",
+        "defaultValue": 0
+      },
+      "SOURCE_POLL_SECONDS": {
+        "type": "Int",
+        "defaultValue": 30
       },
       "SOURCE_WORKSPACE_ID": {
         "type": "String",
@@ -70,6 +82,18 @@
         "type": "String",
         "defaultValue": "disabled"
       },
+      "EMAIL_PREPARE_PREVIEW": {
+        "type": "Bool",
+        "defaultValue": false
+      },
+      "EMAIL_SENDING_ENABLED": {
+        "type": "Bool",
+        "defaultValue": false
+      },
+      "EMAIL_CONFIG_JSON": {
+        "type": "String",
+        "defaultValue": "{}"
+      },
       "WATCHDOG_EMAIL": {
         "type": "String",
         "defaultValue": ""
@@ -113,6 +137,27 @@
               "value": {
                 "type": "Expression",
                 "value": "@pipeline().parameters.BATCH_ID"
+              }
+            },
+            "RESOLVE_LATEST_BATCH": {
+              "type": "bool",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.RESOLVE_LATEST_BATCH"
+              }
+            },
+            "SOURCE_WAIT_SECONDS": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.SOURCE_WAIT_SECONDS"
+              }
+            },
+            "SOURCE_POLL_SECONDS": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.SOURCE_POLL_SECONDS"
               }
             },
             "SOURCE_WORKSPACE_ID": {
@@ -211,6 +256,27 @@
               "value": {
                 "type": "Expression",
                 "value": "@pipeline().parameters.AUTH_MODE"
+              }
+            },
+            "EMAIL_PREPARE_PREVIEW": {
+              "type": "bool",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.EMAIL_PREPARE_PREVIEW"
+              }
+            },
+            "EMAIL_SENDING_ENABLED": {
+              "type": "bool",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.EMAIL_SENDING_ENABLED"
+              }
+            },
+            "EMAIL_CONFIG_JSON": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.EMAIL_CONFIG_JSON"
               }
             }
           }

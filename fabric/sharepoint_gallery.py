@@ -1,7 +1,8 @@
-"""Isolated gallery preparation and Graph staging. No page publication or deletion.
+"""Isolated gallery preparation and Graph upload. No explicit publish or deletion.
 
 Upload/read-back is deliberately not publication acceptance. Live staging requires
 an explicit reviewed API contract; the repository defaults never make HTTP calls.
+Site Pages uploads can immediately create a published item for existing readers.
 """
 from __future__ import annotations
 
@@ -16,6 +17,36 @@ from zoneinfo import ZoneInfo
 from image_gallery import render_gallery, validate_batch
 
 CENTRAL = ZoneInfo("America/Chicago")
+
+
+def resolve_latest_batch(store, *, business_date, wait_seconds=0, poll_seconds=30,
+                         sleep=time.sleep, monotonic=time.monotonic):
+    """Freeze the producer's completed pointer once; never list/sort run folders.
+
+    An automatic run needs an export created on its Central business date. This
+    does not require source data to have changed; the export owns that decision.
+    """
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", business_date):
+        raise ValueError("Supply a Central business date")
+    if not 0 <= int(wait_seconds) <= 3600 or not 1 <= int(poll_seconds) <= 300:
+        raise ValueError("Invalid source wait settings")
+    deadline = monotonic() + int(wait_seconds)
+    while True:
+        pointer = store.read_json("latest.json")
+        batch = pointer.get("runId", "")
+        if (not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", batch)
+                or pointer.get("manifestPath") != f"runs/{batch}/manifest.json"
+                or pointer.get("successPath") != f"runs/{batch}/_SUCCESS.json"):
+            raise ValueError("Invalid successful-batch pointer")
+        manifest = store.read_json(pointer["manifestPath"])
+        marker = store.read_json(pointer["successPath"])
+        if (all(r.get("runId") == batch and r.get("status") == "Succeeded" for r in (manifest, marker))
+                and instant(manifest["exportedAtUtc"]).astimezone(CENTRAL).date().isoformat() == business_date):
+            return batch
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise RuntimeError("GALLERY_SOURCE_NOT_READY: no completed export for the Central business date")
+        sleep(min(int(poll_seconds), remaining))
 
 
 def boolean(value):
@@ -173,6 +204,7 @@ class GraphStage:
             raise RuntimeError("Returned page URL is outside the approved site")
         return {**metadata, "status": "StagedAwaitingPageAcceptance", "itemId": item["id"],
                 "webUrl": item["webUrl"], "etag": item.get("eTag"),
+                "observedPublication": item.get("publication"),
                 "publicationAccepted": False, "latestChanged": False}
 
     def stage(self, payload, metadata):

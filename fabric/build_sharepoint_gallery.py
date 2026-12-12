@@ -5,6 +5,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 DEFAULTS = {
     "ENVIRONMENT": "dev", "SOURCE_ENVIRONMENT": "prod", "BATCH_ID": "",
+    "RESOLVE_LATEST_BATCH": True, "SOURCE_WAIT_SECONDS": 0, "SOURCE_POLL_SECONDS": 30,
     "SOURCE_WORKSPACE_ID": "", "SOURCE_LAKEHOUSE_ID": "",
     "SOURCE_FILES_PATH": "Files/TV-Display",
     "OUTPUT_WORKSPACE_ID": "", "OUTPUT_LAKEHOUSE_ID": "",
@@ -13,13 +14,18 @@ DEFAULTS = {
     "WARNING_HOURS": 36, "ALLOW_WARNING_BATCH": False,
     "DRY_RUN": True, "WRITE_OUTPUT": False,
     "TARGET_CONFIG_JSON": "{}", "AUTH_MODE": "disabled",
+    "EMAIL_PREPARE_PREVIEW": False, "EMAIL_SENDING_ENABLED": False,
+    "EMAIL_CONFIG_JSON": "{}",
 }
 
 RUNTIME = r'''import tempfile
 import uuid
 from pathlib import Path
 import notebookutils
-from sharepoint_gallery import prepare, boolean, GraphStage, validate_target
+from sharepoint_gallery import prepare, boolean, GraphStage, validate_target, resolve_latest_batch
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+from gallery_email import prepare_email
 
 def location(workspace, lakehouse, path):
     uuid.UUID(workspace)
@@ -35,6 +41,8 @@ if OUTPUT_FILES_PATH != 'Files/TV-Display/gallery-automation-' + ENVIRONMENT:
 source = location(SOURCE_WORKSPACE_ID, SOURCE_LAKEHOUSE_ID, SOURCE_FILES_PATH)
 output = location(OUTPUT_WORKSPACE_ID, OUTPUT_LAKEHOUSE_ID, OUTPUT_FILES_PATH)
 dry_run, write_output = boolean(DRY_RUN), boolean(WRITE_OUTPUT)
+if boolean(EMAIL_SENDING_ENABLED):
+    raise ValueError('Email sending is locked off in this release; no approved sender transport/checkpoint binding')
 target = json.loads(TARGET_CONFIG_JSON)
 if not dry_run or write_output:
     storage = target.get('approvedStorage', {}).get(ENVIRONMENT, {})
@@ -59,10 +67,20 @@ class BatchReader:
     def read_json(self, relative):
         return json.loads(self.read_bytes(relative).decode('utf-8-sig'))
 
-payload, result = prepare(BatchReader(), batch_id=BATCH_ID,
+reader = BatchReader()
+business_date = datetime.now(timezone.utc).astimezone(ZoneInfo('America/Chicago')).date().isoformat()
+resolved_batch = BATCH_ID
+if not resolved_batch and boolean(RESOLVE_LATEST_BATCH):
+    resolved_batch = resolve_latest_batch(reader, business_date=business_date,
+        wait_seconds=int(SOURCE_WAIT_SECONDS), poll_seconds=int(SOURCE_POLL_SECONDS))
+payload, result = prepare(reader, batch_id=resolved_batch,
     source_environment=SOURCE_ENVIRONMENT, expected_count=int(EXPECTED_IMAGE_COUNT),
     slide_seconds=int(SLIDE_SECONDS), warning_hours=int(WARNING_HOURS),
     allow_warning=ALLOW_WARNING_BATCH)
+email_preview = None
+if boolean(EMAIL_PREPARE_PREVIEW):
+    email_preview = prepare_email(payload, result, json.loads(EMAIL_CONFIG_JSON))
+result['emailStatus'] = 'EmailPreviewOnly' if email_preview else 'EmailDisabled'
 if not dry_run:
     if not write_output:
         raise ValueError('Live staging requires private checkpoint output')
@@ -90,11 +108,19 @@ if write_output:
         if hashlib.sha256(readback.read_bytes()).hexdigest() != result['htmlSha256']:
             raise RuntimeError('Private gallery hash mismatch')
     checkpoint = destination + '/attempt-' + uuid.uuid4().hex + '.json'
+    if email_preview:
+        with tempfile.TemporaryDirectory() as folder:
+            preview = Path(folder) / 'email-preview.eml'
+            preview.write_bytes(email_preview['mime'])
+            preview_path = destination + '/email-preview-' + email_preview['deliveryKey'] + '.eml'
+            if not notebookutils.fs.exists(preview_path):
+                if notebookutils.fs.cp(preview.as_uri(), preview_path, False) is False:
+                    raise RuntimeError('Private email preview write failed')
     if notebookutils.fs.put(checkpoint, json.dumps(result, indent=2), False) is False:
         raise RuntimeError('Private checkpoint write failed; reconcile target before rerun')
 # Never return images, credentials, raw API errors, or capability URLs to pipeline logs.
 notebookutils.notebook.exit(json.dumps({k: result[k] for k in
-    ('status', 'batchId', 'imageCount', 'htmlSha256', 'publicationAccepted', 'latestChanged')}))
+    ('status', 'batchId', 'imageCount', 'htmlSha256', 'publicationAccepted', 'latestChanged', 'emailStatus')}))
 '''
 
 
@@ -104,11 +130,11 @@ def notebook():
                     outputs=[], source=source.splitlines(keepends=True))
     cells = [dict(cell_type="markdown", metadata={}, source=[
         "# SharePoint gallery automation — undeployed release candidate\n",
-        "Default: dry-run, no writes. Exact batch only; separate from TV delivery.\n",
-        "Live API staging requires approved mappings/authentication. It does not publish or switch Latest.\n"]),
+        "Default: dry-run, no writes. Resolve today's completed batch or supply an exact ID; separate from TV delivery.\n",
+        "Live upload requires approved mappings/authentication and can publish in Site Pages. It does not accept a page or switch Latest.\n"]),
         code("".join(f"{k} = {v!r}\n" for k, v in DEFAULTS.items()), {"tags": ["parameters"]})]
     modules = "import sys, types, json, hashlib\n"
-    for name in ("image_gallery", "sharepoint_gallery"):
+    for name in ("image_gallery", "sharepoint_gallery", "gallery_email"):
         source = (HERE / (name + ".py")).read_text(encoding="utf-8")
         modules += (f"module = types.ModuleType({name!r})\n"
                     f"sys.modules[{name!r}] = module\n"
@@ -147,7 +173,7 @@ def pipeline():
     fail = dict(name="Gallery_Failure_Propagate", type="Fail",
         dependsOn=[dict(activity="Gallery_Failed_Owner", dependencyConditions=["Completed"])],
         typeProperties=dict(errorCode="GALLERY_FAILED", message="Gallery failed; inspect private run history. TV pipeline unchanged."))
-    return {"properties": {"description": "UNDEPLOYED separate gallery candidate. No schedule or TV references. Staging is not publication.",
+    return {"properties": {"description": "UNDEPLOYED separate gallery candidate. No schedule or TV references. Upload may publish; page acceptance remains separate.",
                            "parameters": parameters, "activities": [activity, *alerts, fail]}}
 
 

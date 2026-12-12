@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from PIL import Image
 from build_sharepoint_gallery import DEFAULTS, RUNTIME, notebook, pipeline
-from sharepoint_gallery import GraphStage, boolean, prepare, retention_preview, validate_target
+from sharepoint_gallery import GraphStage, boolean, prepare, retention_preview, validate_target, resolve_latest_batch
 
 
 class Store:
@@ -55,6 +55,34 @@ class Session:
 
 
 class GalleryTests(unittest.TestCase):
+    def resolver_store(self, exported='2026-01-02T02:30:00+00:00'):
+        store = Store()
+        store.manifest['exportedAtUtc'] = exported
+        original = store.read_json
+        store.read_json = lambda path: dict(runId='batch-test', manifestPath='runs/batch-test/manifest.json',
+            successPath='runs/batch-test/_SUCCESS.json') if path == 'latest.json' else original(path)
+        return store
+
+    def test_automatic_resolution_uses_central_export_date(self):
+        store = self.resolver_store()
+        self.assertEqual(resolve_latest_batch(store, business_date='2026-01-01'), 'batch-test')
+        with self.assertRaisesRegex(RuntimeError, 'SOURCE_NOT_READY'):
+            resolve_latest_batch(store, business_date='2026-01-02')
+
+    def test_automatic_resolution_waits_with_a_bound(self):
+        store = self.resolver_store()
+        clock = [0]
+        def sleep(seconds): clock[0] += seconds
+        with self.assertRaisesRegex(RuntimeError, 'SOURCE_NOT_READY'):
+            resolve_latest_batch(store, business_date='2026-01-02', wait_seconds=60, poll_seconds=30,
+                                 sleep=sleep, monotonic=lambda: clock[0])
+        self.assertEqual(clock[0], 60)
+
+    def test_automatic_resolution_rejects_escaping_pointer(self):
+        store = self.resolver_store()
+        store.read_json = lambda path: dict(runId='../other', manifestPath='../other', successPath='../other')
+        with self.assertRaises(ValueError): resolve_latest_batch(store, business_date='2026-01-02')
+
     def test_six_images_and_central_archive_date(self):
         payload, result = prepare(Store(), batch_id="batch-test", source_environment="prod")
         self.assertEqual(result["imageCount"], 6)
