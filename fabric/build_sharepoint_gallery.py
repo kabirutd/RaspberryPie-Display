@@ -1,0 +1,157 @@
+"""Generate separate, undeployed gallery notebook/pipeline release candidates."""
+import json
+from pathlib import Path
+
+HERE = Path(__file__).parent
+DEFAULTS = {
+    "ENVIRONMENT": "dev", "SOURCE_ENVIRONMENT": "prod", "BATCH_ID": "",
+    "SOURCE_WORKSPACE_ID": "", "SOURCE_LAKEHOUSE_ID": "",
+    "SOURCE_FILES_PATH": "Files/TV-Display",
+    "OUTPUT_WORKSPACE_ID": "", "OUTPUT_LAKEHOUSE_ID": "",
+    "OUTPUT_FILES_PATH": "Files/TV-Display/gallery-automation-dev",
+    "EXPECTED_IMAGE_COUNT": 6, "SLIDE_SECONDS": 20,
+    "WARNING_HOURS": 36, "ALLOW_WARNING_BATCH": False,
+    "DRY_RUN": True, "WRITE_OUTPUT": False,
+    "TARGET_CONFIG_JSON": "{}", "AUTH_MODE": "disabled",
+}
+
+RUNTIME = r'''import tempfile
+import uuid
+from pathlib import Path
+import notebookutils
+from sharepoint_gallery import prepare, boolean, GraphStage, validate_target
+
+def location(workspace, lakehouse, path):
+    uuid.UUID(workspace)
+    uuid.UUID(lakehouse)
+    if not path.startswith('Files/') or any(p in ('', '.', '..') for p in path.split('/')) or chr(92) in path:
+        raise ValueError('Unsafe OneLake path')
+    return f'abfss://{workspace}@onelake.dfs.fabric.microsoft.com/{lakehouse}/{path}'
+
+if ENVIRONMENT not in ('dev', 'prod'):
+    raise ValueError('Explicit environment required')
+if OUTPUT_FILES_PATH != 'Files/TV-Display/gallery-automation-' + ENVIRONMENT:
+    raise ValueError('Writes must stay inside the isolated gallery environment root')
+source = location(SOURCE_WORKSPACE_ID, SOURCE_LAKEHOUSE_ID, SOURCE_FILES_PATH)
+output = location(OUTPUT_WORKSPACE_ID, OUTPUT_LAKEHOUSE_ID, OUTPUT_FILES_PATH)
+dry_run, write_output = boolean(DRY_RUN), boolean(WRITE_OUTPUT)
+target = json.loads(TARGET_CONFIG_JSON)
+if not dry_run or write_output:
+    storage = target.get('approvedStorage', {}).get(ENVIRONMENT, {})
+    actual = dict(workspaceId=OUTPUT_WORKSPACE_ID, lakehouseId=OUTPUT_LAKEHOUSE_ID,
+                  filesPath=OUTPUT_FILES_PATH)
+    if actual != storage:
+        raise ValueError('Output storage differs from approved environment mapping')
+    if ENVIRONMENT == 'prod' and actual == target.get('approvedStorage', {}).get('dev'):
+        raise ValueError('Production cannot write dev storage')
+
+class BatchReader:
+    def read_bytes(self, relative):
+        if relative.startswith('/') or chr(92) in relative or any(p in ('', '.', '..') for p in relative.split('/')):
+            raise ValueError('Unsafe source-relative path')
+        with tempfile.TemporaryDirectory() as folder:
+            local = Path(folder) / 'artifact'
+            if notebookutils.fs.cp(source + '/' + relative, local.as_uri(), False) is False:
+                raise RuntimeError('Source read failed')
+            if local.stat().st_size > 50 * 1024 * 1024:
+                raise ValueError('Artifact exceeds limit')
+            return local.read_bytes()
+    def read_json(self, relative):
+        return json.loads(self.read_bytes(relative).decode('utf-8-sig'))
+
+payload, result = prepare(BatchReader(), batch_id=BATCH_ID,
+    source_environment=SOURCE_ENVIRONMENT, expected_count=int(EXPECTED_IMAGE_COUNT),
+    slide_seconds=int(SLIDE_SECONDS), warning_hours=int(WARNING_HOURS),
+    allow_warning=ALLOW_WARNING_BATCH)
+if not dry_run:
+    if not write_output:
+        raise ValueError('Live staging requires private checkpoint output')
+    if AUTH_MODE != 'notebook_graph_experimental':
+        raise ValueError('No approved Graph token provider selected')
+    target['environment'] = ENVIRONMENT
+    validate_target(target)
+    # Experimental until the actual execution identity and Graph grant pass dev testing.
+    publisher = GraphStage(target, lambda: notebookutils.credentials.getToken('https://graph.microsoft.com/'))
+    result = publisher.stage(payload, result)
+else:
+    result.update(status='DryRunPrepared', publicationAccepted=False, latestChanged=False)
+
+if write_output:
+    destination = output + '/' + result['batchId'] + '/' + result['htmlSha256']
+    notebookutils.fs.mkdirs(destination)
+    with tempfile.TemporaryDirectory() as folder:
+        page, readback = Path(folder) / 'index.html', Path(folder) / 'readback.html'
+        page.write_bytes(payload)
+        if not notebookutils.fs.exists(destination + '/index.html'):
+            if notebookutils.fs.cp(page.as_uri(), destination + '/index.html', False) is False:
+                raise RuntimeError('Private gallery write failed')
+        if notebookutils.fs.cp(destination + '/index.html', readback.as_uri(), False) is False:
+            raise RuntimeError('Private gallery read-back failed')
+        if hashlib.sha256(readback.read_bytes()).hexdigest() != result['htmlSha256']:
+            raise RuntimeError('Private gallery hash mismatch')
+    checkpoint = destination + '/attempt-' + uuid.uuid4().hex + '.json'
+    if notebookutils.fs.put(checkpoint, json.dumps(result, indent=2), False) is False:
+        raise RuntimeError('Private checkpoint write failed; reconcile target before rerun')
+# Never return images, credentials, raw API errors, or capability URLs to pipeline logs.
+notebookutils.notebook.exit(json.dumps({k: result[k] for k in
+    ('status', 'batchId', 'imageCount', 'htmlSha256', 'publicationAccepted', 'latestChanged')}))
+'''
+
+
+def notebook():
+    def code(source, metadata=None):
+        return dict(cell_type="code", metadata=metadata or {}, execution_count=None,
+                    outputs=[], source=source.splitlines(keepends=True))
+    cells = [dict(cell_type="markdown", metadata={}, source=[
+        "# SharePoint gallery automation — undeployed release candidate\n",
+        "Default: dry-run, no writes. Exact batch only; separate from TV delivery.\n",
+        "Live API staging requires approved mappings/authentication. It does not publish or switch Latest.\n"]),
+        code("".join(f"{k} = {v!r}\n" for k, v in DEFAULTS.items()), {"tags": ["parameters"]})]
+    modules = "import sys, types, json, hashlib\n"
+    for name in ("image_gallery", "sharepoint_gallery"):
+        source = (HERE / (name + ".py")).read_text(encoding="utf-8")
+        modules += (f"module = types.ModuleType({name!r})\n"
+                    f"sys.modules[{name!r}] = module\n"
+                    f"exec(compile({source!r}, {name + '.py'!r}, 'exec'), module.__dict__)\n")
+    cells.extend([code(modules), code(RUNTIME)])
+    return dict(nbformat=4, nbformat_minor=5, cells=cells,
+                metadata={"kernelspec": {"display_name": "Synapse PySpark", "language": "python", "name": "synapse_pyspark"},
+                          "language_info": {"name": "python"}})
+
+
+def pipeline():
+    booleans = {k for k, v in DEFAULTS.items() if isinstance(v, bool)}
+    integers = {k for k, v in DEFAULTS.items() if type(v) is int}
+    parameters = {k: {"type": "Bool" if k in booleans else "Int" if k in integers else "String", "defaultValue": v}
+                  for k, v in DEFAULTS.items()}
+    notebook_params = {k: {"type": "bool" if k in booleans else "int" if k in integers else "string",
+        "value": {"type": "Expression", "value": "@pipeline().parameters." + k}} for k in DEFAULTS}
+    activity = dict(name="Prepare_Or_Stage_Gallery", type="TridentNotebook", dependsOn=[],
+        policy=dict(timeout="0.00:20:00", retry=0, secureInput=True, secureOutput=True),
+        typeProperties=dict(notebookId="__GALLERY_NOTEBOOK_ID__", workspaceId="__GALLERY_WORKSPACE_ID__",
+                            parameters=notebook_params))
+    alerts = []
+    for name, recipient, dependency, condition in (
+            ("Gallery_Failed_Watchdog", "WATCHDOG_EMAIL", activity["name"], "Failed"),
+            ("Gallery_Failed_Owner", "OWNER_EMAIL", "Gallery_Failed_Watchdog", "Completed")):
+        alerts.append(dict(name=name, type="InvokePipeline",
+            dependsOn=[dict(activity=dependency, dependencyConditions=[condition])],
+            policy=dict(secureInput=True, secureOutput=True),
+            typeProperties=dict(workspaceId="__EMAIL_WORKSPACE_ID__", pipelineId="__EMAIL_PIPELINE_ID__",
+                waitOnCompletion=True, parameters={
+                    "ToEmail": {"type": "Expression", "value": "@pipeline().parameters." + recipient},
+                    "Subject": "SharePoint gallery preparation/staging failed",
+                    "HtmlBody": {"type": "Expression", "value": "@concat('Gallery run ', pipeline().RunId, ' failed. TV delivery is independent. Review private run history.')"}})))
+    parameters.update(WATCHDOG_EMAIL=dict(type="String", defaultValue=""),
+                      OWNER_EMAIL=dict(type="String", defaultValue=""))
+    fail = dict(name="Gallery_Failure_Propagate", type="Fail",
+        dependsOn=[dict(activity="Gallery_Failed_Owner", dependencyConditions=["Completed"])],
+        typeProperties=dict(errorCode="GALLERY_FAILED", message="Gallery failed; inspect private run history. TV pipeline unchanged."))
+    return {"properties": {"description": "UNDEPLOYED separate gallery candidate. No schedule or TV references. Staging is not publication.",
+                           "parameters": parameters, "activities": [activity, *alerts, fail]}}
+
+
+if __name__ == "__main__":
+    for name, data in (("NB_SharePoint_Gallery_Automation.ipynb", notebook()),
+                       ("PL_SharePoint_Gallery_Automation.template.json", pipeline())):
+        (HERE / name).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")

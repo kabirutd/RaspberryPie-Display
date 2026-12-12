@@ -1,0 +1,301 @@
+{
+  "properties": {
+    "description": "UNDEPLOYED separate gallery candidate. No schedule or TV references. Staging is not publication.",
+    "parameters": {
+      "ENVIRONMENT": {
+        "type": "String",
+        "defaultValue": "dev"
+      },
+      "SOURCE_ENVIRONMENT": {
+        "type": "String",
+        "defaultValue": "prod"
+      },
+      "BATCH_ID": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "SOURCE_WORKSPACE_ID": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "SOURCE_LAKEHOUSE_ID": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "SOURCE_FILES_PATH": {
+        "type": "String",
+        "defaultValue": "Files/TV-Display"
+      },
+      "OUTPUT_WORKSPACE_ID": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "OUTPUT_LAKEHOUSE_ID": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "OUTPUT_FILES_PATH": {
+        "type": "String",
+        "defaultValue": "Files/TV-Display/gallery-automation-dev"
+      },
+      "EXPECTED_IMAGE_COUNT": {
+        "type": "Int",
+        "defaultValue": 6
+      },
+      "SLIDE_SECONDS": {
+        "type": "Int",
+        "defaultValue": 20
+      },
+      "WARNING_HOURS": {
+        "type": "Int",
+        "defaultValue": 36
+      },
+      "ALLOW_WARNING_BATCH": {
+        "type": "Bool",
+        "defaultValue": false
+      },
+      "DRY_RUN": {
+        "type": "Bool",
+        "defaultValue": true
+      },
+      "WRITE_OUTPUT": {
+        "type": "Bool",
+        "defaultValue": false
+      },
+      "TARGET_CONFIG_JSON": {
+        "type": "String",
+        "defaultValue": "{}"
+      },
+      "AUTH_MODE": {
+        "type": "String",
+        "defaultValue": "disabled"
+      },
+      "WATCHDOG_EMAIL": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "OWNER_EMAIL": {
+        "type": "String",
+        "defaultValue": ""
+      }
+    },
+    "activities": [
+      {
+        "name": "Prepare_Or_Stage_Gallery",
+        "type": "TridentNotebook",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.00:20:00",
+          "retry": 0,
+          "secureInput": true,
+          "secureOutput": true
+        },
+        "typeProperties": {
+          "notebookId": "__GALLERY_NOTEBOOK_ID__",
+          "workspaceId": "__GALLERY_WORKSPACE_ID__",
+          "parameters": {
+            "ENVIRONMENT": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.ENVIRONMENT"
+              }
+            },
+            "SOURCE_ENVIRONMENT": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.SOURCE_ENVIRONMENT"
+              }
+            },
+            "BATCH_ID": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.BATCH_ID"
+              }
+            },
+            "SOURCE_WORKSPACE_ID": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.SOURCE_WORKSPACE_ID"
+              }
+            },
+            "SOURCE_LAKEHOUSE_ID": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.SOURCE_LAKEHOUSE_ID"
+              }
+            },
+            "SOURCE_FILES_PATH": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.SOURCE_FILES_PATH"
+              }
+            },
+            "OUTPUT_WORKSPACE_ID": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.OUTPUT_WORKSPACE_ID"
+              }
+            },
+            "OUTPUT_LAKEHOUSE_ID": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.OUTPUT_LAKEHOUSE_ID"
+              }
+            },
+            "OUTPUT_FILES_PATH": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.OUTPUT_FILES_PATH"
+              }
+            },
+            "EXPECTED_IMAGE_COUNT": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.EXPECTED_IMAGE_COUNT"
+              }
+            },
+            "SLIDE_SECONDS": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.SLIDE_SECONDS"
+              }
+            },
+            "WARNING_HOURS": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.WARNING_HOURS"
+              }
+            },
+            "ALLOW_WARNING_BATCH": {
+              "type": "bool",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.ALLOW_WARNING_BATCH"
+              }
+            },
+            "DRY_RUN": {
+              "type": "bool",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.DRY_RUN"
+              }
+            },
+            "WRITE_OUTPUT": {
+              "type": "bool",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.WRITE_OUTPUT"
+              }
+            },
+            "TARGET_CONFIG_JSON": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.TARGET_CONFIG_JSON"
+              }
+            },
+            "AUTH_MODE": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.AUTH_MODE"
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "Gallery_Failed_Watchdog",
+        "type": "InvokePipeline",
+        "dependsOn": [
+          {
+            "activity": "Prepare_Or_Stage_Gallery",
+            "dependencyConditions": [
+              "Failed"
+            ]
+          }
+        ],
+        "policy": {
+          "secureInput": true,
+          "secureOutput": true
+        },
+        "typeProperties": {
+          "workspaceId": "__EMAIL_WORKSPACE_ID__",
+          "pipelineId": "__EMAIL_PIPELINE_ID__",
+          "waitOnCompletion": true,
+          "parameters": {
+            "ToEmail": {
+              "type": "Expression",
+              "value": "@pipeline().parameters.WATCHDOG_EMAIL"
+            },
+            "Subject": "SharePoint gallery preparation/staging failed",
+            "HtmlBody": {
+              "type": "Expression",
+              "value": "@concat('Gallery run ', pipeline().RunId, ' failed. TV delivery is independent. Review private run history.')"
+            }
+          }
+        }
+      },
+      {
+        "name": "Gallery_Failed_Owner",
+        "type": "InvokePipeline",
+        "dependsOn": [
+          {
+            "activity": "Gallery_Failed_Watchdog",
+            "dependencyConditions": [
+              "Completed"
+            ]
+          }
+        ],
+        "policy": {
+          "secureInput": true,
+          "secureOutput": true
+        },
+        "typeProperties": {
+          "workspaceId": "__EMAIL_WORKSPACE_ID__",
+          "pipelineId": "__EMAIL_PIPELINE_ID__",
+          "waitOnCompletion": true,
+          "parameters": {
+            "ToEmail": {
+              "type": "Expression",
+              "value": "@pipeline().parameters.OWNER_EMAIL"
+            },
+            "Subject": "SharePoint gallery preparation/staging failed",
+            "HtmlBody": {
+              "type": "Expression",
+              "value": "@concat('Gallery run ', pipeline().RunId, ' failed. TV delivery is independent. Review private run history.')"
+            }
+          }
+        }
+      },
+      {
+        "name": "Gallery_Failure_Propagate",
+        "type": "Fail",
+        "dependsOn": [
+          {
+            "activity": "Gallery_Failed_Owner",
+            "dependencyConditions": [
+              "Completed"
+            ]
+          }
+        ],
+        "typeProperties": {
+          "errorCode": "GALLERY_FAILED",
+          "message": "Gallery failed; inspect private run history. TV pipeline unchanged."
+        }
+      }
+    ]
+  }
+}

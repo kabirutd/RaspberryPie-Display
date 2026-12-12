@@ -1,0 +1,31 @@
+{
+  "environment": "dev",
+  "apiContractReviewed": false,
+  "siteUrl": "https://vinsonprocess.sharepoint.com/sites/DigitalSolutions-MicrsoftFabric2",
+  "driveId": "__EXPLICIT_SITE_PAGES_DRIVE_ID__",
+  "parentItemId": "__EXPLICIT_DEV_STAGING_FOLDER_ID__",
+  "approvedTargets": {
+    "dev": {
+      "siteUrl": "https://vinsonprocess.sharepoint.com/sites/DigitalSolutions-MicrsoftFabric2",
+      "driveId": "__EXPLICIT_SITE_PAGES_DRIVE_ID__",
+      "parentItemId": "__EXPLICIT_DEV_STAGING_FOLDER_ID__"
+    },
+    "prod": {
+      "siteUrl": "__APPROVED_PRODUCTION_SITE_URL__",
+      "driveId": "__PRODUCTION_SITE_PAGES_DRIVE_ID__",
+      "parentItemId": "__PRODUCTION_GALLERY_FOLDER_ID__"
+    }
+  },
+  "approvedStorage": {
+    "dev": {
+      "workspaceId": "__DEV_WORKSPACE_ID__",
+      "lakehouseId": "__DEV_LAKEHOUSE_ID__",
+      "filesPath": "Files/TV-Display/gallery-automation-dev"
+    },
+    "prod": {
+      "workspaceId": "__PROD_WORKSPACE_ID__",
+      "lakehouseId": "__PROD_LAKEHOUSE_ID__",
+      "filesPath": "Files/TV-Display/gallery-automation-prod"
+    }
+  }
+}
