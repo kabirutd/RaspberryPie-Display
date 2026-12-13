@@ -94,6 +94,10 @@
         "type": "String",
         "defaultValue": "{}"
       },
+      "EMAIL_CONFIG_FILES_PATH": {
+        "type": "String",
+        "defaultValue": ""
+      },
       "WATCHDOG_EMAIL": {
         "type": "String",
         "defaultValue": ""
@@ -101,6 +105,18 @@
       "OWNER_EMAIL": {
         "type": "String",
         "defaultValue": ""
+      },
+      "RETURN_EMAIL_PAYLOAD": {
+        "type": "Bool",
+        "defaultValue": false
+      },
+      "EMAIL_PAYLOAD_PART": {
+        "type": "Int",
+        "defaultValue": 0
+      },
+      "STAGE_CAROUSEL_IMAGES": {
+        "type": "Bool",
+        "defaultValue": false
       }
     },
     "activities": [
@@ -277,6 +293,34 @@
               "value": {
                 "type": "Expression",
                 "value": "@pipeline().parameters.EMAIL_CONFIG_JSON"
+              }
+            },
+            "EMAIL_CONFIG_FILES_PATH": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.EMAIL_CONFIG_FILES_PATH"
+              }
+            },
+            "RETURN_EMAIL_PAYLOAD": {
+              "type": "bool",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.RETURN_EMAIL_PAYLOAD"
+              }
+            },
+            "EMAIL_PAYLOAD_PART": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.EMAIL_PAYLOAD_PART"
+              }
+            },
+            "STAGE_CAROUSEL_IMAGES": {
+              "type": "bool",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.STAGE_CAROUSEL_IMAGES"
               }
             }
           }

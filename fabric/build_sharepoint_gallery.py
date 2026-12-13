@@ -16,9 +16,13 @@ DEFAULTS = {
     "TARGET_CONFIG_JSON": "{}", "AUTH_MODE": "disabled",
     "EMAIL_PREPARE_PREVIEW": False, "EMAIL_SENDING_ENABLED": False,
     "EMAIL_CONFIG_JSON": "{}",
+    "EMAIL_CONFIG_FILES_PATH": "",
+    "RETURN_EMAIL_PAYLOAD": False, "EMAIL_PAYLOAD_PART": 0,
+    "STAGE_CAROUSEL_IMAGES": False,
 }
 
 RUNTIME = r'''import tempfile
+import re
 import uuid
 from pathlib import Path
 import notebookutils
@@ -26,6 +30,8 @@ from sharepoint_gallery import prepare, boolean, GraphStage, validate_target, re
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from gallery_email import prepare_email
+from gallery_sendgrid import attachment_plan, transport_part
+from gallery_attachment import compact_gallery
 
 def location(workspace, lakehouse, path):
     uuid.UUID(workspace)
@@ -77,9 +83,57 @@ payload, result = prepare(reader, batch_id=resolved_batch,
     source_environment=SOURCE_ENVIRONMENT, expected_count=int(EXPECTED_IMAGE_COUNT),
     slide_seconds=int(SLIDE_SECONDS), warning_hours=int(WARNING_HOURS),
     allow_warning=ALLOW_WARNING_BATCH)
+if boolean(RETURN_EMAIL_PAYLOAD):
+    payload, compression = compact_gallery(payload, expected_count=int(EXPECTED_IMAGE_COUNT))
+    previous_hash = result['htmlSha256']
+    result.update(htmlSha256=compression['compactHtmlSha256'], htmlBytes=len(payload),
+                  compression=compression)
+    result['filename'] = result['filename'].replace(previous_hash[:12], result['htmlSha256'][:12])
+# The native connector copies these validated files; the notebook does not read OAuth credentials.
+carousel_images = []
+if boolean(STAGE_CAROUSEL_IMAGES):
+    if ENVIRONMENT != 'dev' or not write_output or AUTH_MODE != 'disabled':
+        raise ValueError('Carousel staging is restricted to isolated dev output')
+    if OUTPUT_WORKSPACE_ID != '6b0aa155-8df2-4c63-b7f5-4480e7126d9b' or OUTPUT_LAKEHOUSE_ID != '8c4f1204-7d92-4e8c-a705-7283a4be4bb5':
+        raise ValueError('Carousel storage mapping differs from approved dev target')
+    from image_gallery import validate_batch
+    verified_manifest, verified_images = validate_batch(reader, batch_id=result['batchId'],
+        environment=SOURCE_ENVIRONMENT, expected_count=6)
+    expected_names = ['warehouse-kpi.png','warehouse-daily-snapshot.png','otd-new-assembly.png',
+                      'otd-dist-products.png','otd-fc-service.png','otd-eps.png']
+    if [i['imageName'].lower() for i in verified_images] != expected_names:
+        raise ValueError('Carousel image ordering or names differ from approved six-image contract')
+    carousel_relative = OUTPUT_FILES_PATH.removeprefix('Files/') + '/browser-images/' + result['batchId'] + '/images'
+    carousel_root = output + '/browser-images/' + result['batchId']
+    notebookutils.fs.mkdirs(carousel_root + '/images')
+    for position, image in enumerate(verified_images, 1):
+        name = f"{position:02d}-" + image['imageName']
+        digest = hashlib.sha256(image['payload']).hexdigest()
+        with tempfile.TemporaryDirectory() as folder:
+            staged, checked = Path(folder)/name, Path(folder)/'readback.png'
+            staged.write_bytes(image['payload'])
+            target_file = carousel_root + '/images/' + name
+            if not notebookutils.fs.exists(target_file):
+                if notebookutils.fs.cp(staged.as_uri(), target_file, False) is False:
+                    raise RuntimeError('Carousel PNG staging failed')
+            if notebookutils.fs.cp(target_file, checked.as_uri(), False) is False:
+                raise RuntimeError('Carousel PNG read-back failed')
+            if hashlib.sha256(checked.read_bytes()).hexdigest() != digest:
+                raise RuntimeError('Carousel PNG read-back hash mismatch')
+        carousel_images.append(dict(name=name,sha256=digest,bytes=len(image['payload'])))
+    notebookutils.fs.put(carousel_root + '/staged.json', json.dumps(dict(batchId=result['batchId'],images=carousel_images)),True)
+    result['carouselImagesPath'] = carousel_relative
+    result['carouselImageCount'] = len(carousel_images)
 email_preview = None
 if boolean(EMAIL_PREPARE_PREVIEW):
-    email_preview = prepare_email(payload, result, json.loads(EMAIL_CONFIG_JSON))
+    email_config = json.loads(EMAIL_CONFIG_JSON)
+    if EMAIL_CONFIG_FILES_PATH:
+        prefix = OUTPUT_FILES_PATH + '/config/'
+        if not EMAIL_CONFIG_FILES_PATH.startswith(prefix) or not re.fullmatch(r'[A-Za-z0-9_.-]+\.json', EMAIL_CONFIG_FILES_PATH[len(prefix):]):
+            raise ValueError('Email JSON must stay inside the isolated gallery config folder')
+        config_location = location(OUTPUT_WORKSPACE_ID, OUTPUT_LAKEHOUSE_ID, EMAIL_CONFIG_FILES_PATH)
+        email_config = json.loads(notebookutils.fs.head(config_location, 65536))
+    email_preview = prepare_email(payload, result, email_config)
 result['emailStatus'] = 'EmailPreviewOnly' if email_preview else 'EmailDisabled'
 if not dry_run:
     if not write_output:
@@ -118,9 +172,21 @@ if write_output:
                     raise RuntimeError('Private email preview write failed')
     if notebookutils.fs.put(checkpoint, json.dumps(result, indent=2), False) is False:
         raise RuntimeError('Private checkpoint write failed; reconcile target before rerun')
-# Never return images, credentials, raw API errors, or capability URLs to pipeline logs.
-notebookutils.notebook.exit(json.dumps({k: result[k] for k in
-    ('status', 'batchId', 'imageCount', 'htmlSha256', 'publicationAccepted', 'latestChanged', 'emailStatus')}))
+# Attachment transport is opt-in; all containing activity inputs/outputs must be secured.
+response = {k: result[k] for k in
+    ('status', 'batchId', 'imageCount', 'htmlSha256', 'publicationAccepted', 'latestChanged', 'emailStatus')}
+if carousel_images:
+    response.update(carouselImagesPath=result['carouselImagesPath'],carouselImageCount=result['carouselImageCount'])
+if boolean(RETURN_EMAIL_PAYLOAD):
+    if not email_preview:
+        raise ValueError('Mail transport requires a validated self-only email configuration')
+    plan = attachment_plan(payload, result, email_config,
+                           approved_recipient='mohammad.kabir@vinsonprocess.com')
+    response['mail'] = plan
+encoded_response = json.dumps(response)
+if len(encoded_response.encode()) > 3500000:
+    raise ValueError('Mail result exceeds the isolated dev exit budget')
+notebookutils.notebook.exit(encoded_response)
 '''
 
 
@@ -134,7 +200,7 @@ def notebook():
         "Live upload requires approved mappings/authentication and can publish in Site Pages. It does not accept a page or switch Latest.\n"]),
         code("".join(f"{k} = {v!r}\n" for k, v in DEFAULTS.items()), {"tags": ["parameters"]})]
     modules = "import sys, types, json, hashlib\n"
-    for name in ("image_gallery", "sharepoint_gallery", "gallery_email"):
+    for name in ("image_gallery", "sharepoint_gallery", "gallery_email", "gallery_sendgrid", "gallery_attachment"):
         source = (HERE / (name + ".py")).read_text(encoding="utf-8")
         modules += (f"module = types.ModuleType({name!r})\n"
                     f"sys.modules[{name!r}] = module\n"
@@ -151,7 +217,9 @@ def pipeline():
     parameters = {k: {"type": "Bool" if k in booleans else "Int" if k in integers else "String", "defaultValue": v}
                   for k, v in DEFAULTS.items()}
     notebook_params = {k: {"type": "bool" if k in booleans else "int" if k in integers else "string",
-        "value": {"type": "Expression", "value": "@pipeline().parameters." + k}} for k in DEFAULTS}
+        "value": {"type": "Expression", "value": (
+            "@string(pipeline().parameters." + k + ")" if k.endswith("_JSON")
+            else "@pipeline().parameters." + k)}} for k in DEFAULTS}
     activity = dict(name="Prepare_Or_Stage_Gallery", type="TridentNotebook", dependsOn=[],
         policy=dict(timeout="0.00:20:00", retry=0, secureInput=True, secureOutput=True),
         typeProperties=dict(notebookId="__GALLERY_NOTEBOOK_ID__", workspaceId="__GALLERY_WORKSPACE_ID__",
