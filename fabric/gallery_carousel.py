@@ -14,7 +14,8 @@ IMAGE_NAMES = (
 )
 
 
-def wire_carousel(pipeline, *, connection_id, workspace_id, lakehouse_id):
+def wire_carousel(pipeline, *, connection_id, workspace_id, lakehouse_id,
+                  include_lossless_html=True):
     for value in (connection_id, workspace_id, lakehouse_id):
         uuid.UUID(value)
     if (workspace_id, lakehouse_id) != (
@@ -55,6 +56,26 @@ def wire_carousel(pipeline, *, connection_id, workspace_id, lakehouse_id):
                 enableStaging=False))
         uploads.append(upload)
         previous = upload['name']
+    if include_lossless_html:
+        result['properties']['parameters']['SHAREPOINT_HTML_FILENAME'] = dict(
+            type='String', defaultValue='power-bi-gallery-dev-latest-lossless.html')
+        generate['typeProperties']['parameters'].update(
+            STAGE_LOSSLESS_HTML=dict(type='bool', value=True),
+            SHAREPOINT_HTML_FILENAME=dict(type='string', value=dict(
+                type='Expression', value='@pipeline().parameters.SHAREPOINT_HTML_FILENAME')))
+        for name, field in [('Upload_Lossless_HTML_Archive', 'losslessArchiveFilename'),
+                            ('Upload_Lossless_HTML_Latest', 'losslessLatestFilename')]:
+            upload = copy.deepcopy(uploads[-1])
+            upload['name'] = name
+            upload['dependsOn'] = [dict(activity=previous, dependencyConditions=['Succeeded'])]
+            upload['typeProperties']['source']['datasetSettings']['typeProperties']['location'].update(
+                fileName='index.html', folderPath=dict(type='Expression', value=
+                    "@json(activity('Prepare_Or_Stage_Gallery').output.result.exitValue).losslessHtmlPath"))
+            upload['typeProperties']['sink']['datasetSettings']['typeProperties']['location'].update(
+                folderPath='SitePages', fileName=dict(type='Expression', value=
+                    "@json(activity('Prepare_Or_Stage_Gallery').output.result.exitValue)." + field))
+            uploads.append(upload)
+            previous = name
     email['dependsOn'] = [dict(activity=previous, dependencyConditions=['Succeeded'])]
     result['properties']['activities'] = [generate, *uploads, email]
     return result

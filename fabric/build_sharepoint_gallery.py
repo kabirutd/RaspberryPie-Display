@@ -19,6 +19,8 @@ DEFAULTS = {
     "EMAIL_CONFIG_FILES_PATH": "",
     "RETURN_EMAIL_PAYLOAD": False, "EMAIL_PAYLOAD_PART": 0,
     "STAGE_CAROUSEL_IMAGES": False,
+    "STAGE_LOSSLESS_HTML": False,
+    "SHAREPOINT_HTML_FILENAME": "power-bi-gallery-dev-latest-lossless.html",
 }
 
 RUNTIME = r'''import tempfile
@@ -124,6 +126,37 @@ if boolean(STAGE_CAROUSEL_IMAGES):
     notebookutils.fs.put(carousel_root + '/staged.json', json.dumps(dict(batchId=result['batchId'],images=carousel_images)),True)
     result['carouselImagesPath'] = carousel_relative
     result['carouselImageCount'] = len(carousel_images)
+# Prepare a lossless, self-contained HTML file for native SharePoint Copy.
+lossless_reference = {}
+if boolean(STAGE_LOSSLESS_HTML):
+    if ENVIRONMENT != 'dev' or not write_output or AUTH_MODE != 'disabled' or boolean(RETURN_EMAIL_PAYLOAD):
+        raise ValueError('Native HTML staging requires isolated dev file output, with mail payload transport off')
+    if OUTPUT_WORKSPACE_ID != '6b0aa155-8df2-4c63-b7f5-4480e7126d9b' or OUTPUT_LAKEHOUSE_ID != '8c4f1204-7d92-4e8c-a705-7283a4be4bb5':
+        raise ValueError('Lossless HTML storage differs from approved dev target')
+    if not re.fullmatch(r'power-bi-gallery-dev-[A-Za-z0-9_-]{1,100}-lossless\.html', SHAREPOINT_HTML_FILENAME):
+        raise ValueError('Invalid dev HTML filename')
+    lossless_payload, lossless_evidence = compact_gallery(payload, max_base64_bytes=12_600_000)
+    if len(lossless_payload) > 9_000_000:
+        raise ValueError('Lossless SharePoint HTML exceeds the 9 MB file budget')
+    lossless_hash = hashlib.sha256(lossless_payload).hexdigest()
+    lossless_destination = output + '/' + result['batchId'] + '/' + lossless_hash
+    notebookutils.fs.mkdirs(lossless_destination)
+    with tempfile.TemporaryDirectory() as folder:
+        saved, checked = Path(folder)/'index.html', Path(folder)/'readback.html'
+        saved.write_bytes(lossless_payload)
+        if not notebookutils.fs.exists(lossless_destination + '/index.html'):
+            if notebookutils.fs.cp(saved.as_uri(), lossless_destination + '/index.html', False) is False:
+                raise RuntimeError('Lossless HTML write failed')
+        if notebookutils.fs.cp(lossless_destination + '/index.html', checked.as_uri(), False) is False:
+            raise RuntimeError('Lossless HTML read-back failed')
+        if hashlib.sha256(checked.read_bytes()).hexdigest() != lossless_hash:
+            raise RuntimeError('Lossless HTML hash mismatch')
+    lossless_reference = dict(losslessHtmlPath=OUTPUT_FILES_PATH.removeprefix('Files/') + '/' + result['batchId'] + '/' + lossless_hash,
+        losslessHtmlSha256=lossless_hash, losslessHtmlBytes=len(lossless_payload),
+        losslessArchiveFilename='power-bi-gallery-dev-' + result['batchId'] + '-lossless.html',
+        losslessLatestFilename=SHAREPOINT_HTML_FILENAME)
+    notebookutils.fs.put(lossless_destination + '/lossless-staged.json',
+        json.dumps(dict(batchId=result['batchId'], **lossless_reference, compression=lossless_evidence)),True)
 email_preview = None
 if boolean(EMAIL_PREPARE_PREVIEW):
     email_config = json.loads(EMAIL_CONFIG_JSON)
@@ -183,6 +216,7 @@ if boolean(RETURN_EMAIL_PAYLOAD):
     plan = attachment_plan(payload, result, email_config,
                            approved_recipient='mohammad.kabir@vinsonprocess.com')
     response['mail'] = plan
+response.update(lossless_reference)
 encoded_response = json.dumps(response)
 if len(encoded_response.encode()) > 3500000:
     raise ValueError('Mail result exceeds the isolated dev exit budget')

@@ -117,6 +117,14 @@
       "STAGE_CAROUSEL_IMAGES": {
         "type": "Bool",
         "defaultValue": false
+      },
+      "STAGE_LOSSLESS_HTML": {
+        "type": "Bool",
+        "defaultValue": false
+      },
+      "SHAREPOINT_HTML_FILENAME": {
+        "type": "String",
+        "defaultValue": "power-bi-gallery-dev-latest-lossless.html"
       }
     },
     "activities": [
@@ -321,6 +329,20 @@
               "value": {
                 "type": "Expression",
                 "value": "@pipeline().parameters.STAGE_CAROUSEL_IMAGES"
+              }
+            },
+            "STAGE_LOSSLESS_HTML": {
+              "type": "bool",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.STAGE_LOSSLESS_HTML"
+              }
+            },
+            "SHAREPOINT_HTML_FILENAME": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.SHAREPOINT_HTML_FILENAME"
               }
             }
           }
