@@ -13,7 +13,7 @@ STORAGE = {
 }
 
 
-def daily_profile(tested, *, environment, notebook_id):
+def daily_profile(tested, *, environment, notebook_id, cleanup_notebook_id=None, carousel_folder_path=None):
     """Use the existing private SharePoint pilot destinations intentionally.
 
     Separate daily profile has no email activity or mail-credential reference.
@@ -26,12 +26,19 @@ def daily_profile(tested, *, environment, notebook_id):
     expected = ['Prepare_Or_Stage_Gallery'] + [f'Upload_Carousel_Image_{n}' for n in range(1, 7)]
     expected += ['Upload_Lossless_HTML_Archive', 'Upload_Lossless_HTML_Latest', 'Optional_Gallery_Email']
     dynamic = ['Prepare_Or_Stage_Gallery', 'Upload_Carousel_Images', 'Upload_Lossless_HTML_Archive', 'Upload_Lossless_HTML_Latest']
+    with_cleanup = dynamic + ['Optional_Carousel_Cleanup']
     names = [a['name'] for a in actions]
-    if names != expected and names not in (dynamic, dynamic + ['Optional_Gallery_Email']):
+    if names != expected and names not in (dynamic, dynamic + ['Optional_Gallery_Email'], with_cleanup, with_cleanup + ['Optional_Gallery_Email']):
         raise ValueError('Unexpected tested gallery activity contract')
     if actions[-1]['name'] == 'Optional_Gallery_Email':
         result['properties']['activities'] = actions[:-1]
     defaults = result['properties']['parameters']
+    if 'Optional_Carousel_Cleanup' in names:
+        if not carousel_folder_path:
+            raise ValueError('Explicit carousel folder mapping required for cleanup')
+        defaults['CAROUSEL_FOLDER_PATH']['defaultValue'] = carousel_folder_path
+        if environment == 'prod':
+            defaults['SHAREPOINT_HTML_FILENAME']['defaultValue'] = 'power-bi-gallery-latest.html'
     destination = STORAGE[environment]
     values = dict(ENVIRONMENT=environment, SOURCE_ENVIRONMENT='prod',
         SOURCE_WORKSPACE_ID=STORAGE['prod']['workspaceId'],
@@ -50,18 +57,25 @@ def daily_profile(tested, *, environment, notebook_id):
                                      else 'Int' if type(value) is int else 'String'))['defaultValue'] = value
     generate = result['properties']['activities'][0]
     generate['typeProperties'].update(workspaceId=destination['workspaceId'], notebookId=notebook_id)
+    for action in walk_activities(result['properties']['activities']):
+        if action['type'] == 'TridentNotebook' and action['name'] != generate['name']:
+            if not cleanup_notebook_id:
+                raise ValueError('Explicit cleanup notebook mapping required')
+            action['typeProperties'].update(workspaceId=destination['workspaceId'], notebookId=cleanup_notebook_id)
     for action in copy_activities(result['properties']['activities']):
-        settings = action['typeProperties']['source']['datasetSettings']['connectionSettings']['properties']
-        settings['typeProperties'].update(workspaceId=destination['workspaceId'], artifactId=destination['lakehouseId'])
-        settings.pop('externalReferences', None)
+        for side in ('source', 'sink'):
+            settings = action['typeProperties'].get(side, {}).get('datasetSettings', {}).get('connectionSettings', {}).get('properties')
+            if settings:
+                settings['typeProperties'].update(workspaceId=destination['workspaceId'], artifactId=destination['lakehouseId'])
+                settings.pop('externalReferences', None)
     result['properties']['description'] = (
         'Daily gallery publication only. Completed TV batch read-only; manifest-driven carousel PNGs and '
         'dated/latest lossless HTML to the existing private SharePoint pilot. No email or TV mutation.')
-    validate_daily_profile(result, environment=environment, notebook_id=notebook_id)
+    validate_daily_profile(result, environment=environment, notebook_id=notebook_id, cleanup_notebook_id=cleanup_notebook_id)
     return result
 
 
-def validate_daily_profile(pipeline, *, environment, notebook_id):
+def validate_daily_profile(pipeline, *, environment, notebook_id, cleanup_notebook_id=None):
     destination = STORAGE[environment]
     props = pipeline['properties']
     defaults = {k: v.get('defaultValue') for k, v in props['parameters'].items()}
@@ -72,20 +86,33 @@ def validate_daily_profile(pipeline, *, environment, notebook_id):
     if defaults['BATCH_ID'] or defaults['EMAIL_SENDING_ENABLED'] or defaults['SEND_EMAIL_TEST']:
         raise ValueError('Daily profile must resolve latest without sending email')
     actions = props['activities']
-    if [a['type'] for a in actions] not in (['TridentNotebook'] + ['Copy'] * 8, ['TridentNotebook', 'ForEach', 'Copy', 'Copy']):
+    if [a['type'] for a in actions] not in (['TridentNotebook'] + ['Copy'] * 8, ['TridentNotebook', 'ForEach', 'Copy', 'Copy'], ['TridentNotebook', 'ForEach', 'Copy', 'Copy', 'IfCondition']):
         raise ValueError('Unexpected daily publication activity contract')
     if actions[0]['typeProperties']['workspaceId'] != destination['workspaceId'] or actions[0]['typeProperties']['notebookId'] != notebook_id:
         raise ValueError('Notebook activity mapping mismatch')
+    for action in walk_activities(actions):
+        if action['type'] == 'TridentNotebook' and action['name'] != actions[0]['name']:
+            if (not cleanup_notebook_id or action['typeProperties']['workspaceId'] != destination['workspaceId']
+                    or action['typeProperties']['notebookId'] != cleanup_notebook_id):
+                raise ValueError('Cleanup notebook mapping mismatch')
     for action in copy_activities(actions):
-        storage = action['typeProperties']['source']['datasetSettings']['connectionSettings']['properties']['typeProperties']
-        if storage['workspaceId'] != destination['workspaceId'] or storage['artifactId'] != destination['lakehouseId']:
-            raise ValueError('Copy storage mapping mismatch')
+        for side in ('source', 'sink'):
+            settings = action['typeProperties'].get(side, {}).get('datasetSettings', {}).get('connectionSettings', {}).get('properties')
+            if settings:
+                storage = settings['typeProperties']
+                if storage['workspaceId'] != destination['workspaceId'] or storage['artifactId'] != destination['lakehouseId']:
+                    raise ValueError('Copy storage mapping mismatch')
     return True
 
 
 def copy_activities(actions):
-    for action in actions:
+    for action in walk_activities(actions):
         if action['type'] == 'Copy':
             yield action
-        elif action['type'] == 'ForEach':
-            yield from copy_activities(action['typeProperties']['activities'])
+
+
+def walk_activities(actions):
+    for action in actions:
+        yield action
+        for key in ('activities', 'ifTrueActivities', 'ifFalseActivities'):
+            yield from walk_activities(action.get('typeProperties', {}).get(key, []))

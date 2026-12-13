@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Native carousel cleanup and recovery</title><link rel="stylesheet" href="docs.css"></head><body><header><div class="eyebrow">December 13, 2026</div><h1>Retiring native carousel images safely</h1><nav><a href="index.html">Overview</a> · <a href="gallery-pipeline-runbook.html">Gallery runbook</a> · <a href="gallery-manifest-release.html">Manifest release</a></nav></header><main>
+<article><h2>What gets cleaned up</h2><p>Cleanup starts after every selected PNG and both HTML files have been published successfully. I compare the new manifest with a private ownership ledger for that exact SharePoint folder. I consider only PNGs recorded as active files owned by this gallery. I keep current images, registered shared/protected files, unknown files, folders, HTML archives, and configuration files.</p><p>I confirmed that the existing carousel PNGs are not reused by another page or process. Before reusing one elsewhere, I add its filename to the protected list or register the other consumer. This registry does not automatically discover every link across SharePoint. A protected retired PNG stays in the library and may still appear in its native carousel; moving that consumer to an independent copy is a separate content change.</p></article>
+<article><h2>Publication, backup, verification, removal</h2><pre>Successful gallery publication
+  → Read the carousel folder inventory
+  → Plan owned retired files against the shared/protected registry
+  → Copy candidate PNGs into private OneLake recovery storage
+  → Verify every recovery file against its last owned SHA-256 and byte count
+  → Remove only verified retired filenames, when removal is enabled
+  → Read the SharePoint folder again and verify current images remain
+  → Commit the ownership ledger and recovery receipt</pre><p>A filename prefix is never proof of ownership. If a file was modified outside the gallery, its backup will not match the previous owned hash; I hold that file for review. A changed protection policy or ledger blocks the pending operation. Removal uses exact PNG filenames, no wildcard, no recursive folder deletion, and no automatic activity retries. Pipeline concurrency is set to one; this is not a distributed lock across unrelated pipelines.</p></article>
+<article><h2>Backups stay for at least 30 days</h2><p>Verified retired-image backups are stored separately from TV export run folders under <code>Files/TV-Display/gallery-automation-&lt;environment&gt;/carousel-cleanup/backups/&lt;pipeline-run-id&gt;/images</code>. Plans, verification results, completion receipts, and ownership ledgers stay under the matching <code>carousel-cleanup</code> root.</p><p>The configured minimum is <strong>30 days</strong>. Current and last-good recovery records can remain longer. Automatic backup purging is not enabled in this release, so a 30-day age does not itself delete a recovery copy. Existing TV export retention does not include this separate recovery folder.</p><p>I restore a retired image by copying its verified OneLake backup to its original SharePoint folder and filename through the same approved native connection. This restores the PNG content; it does not promise restoration of its original SharePoint item ID, sharing links, version history, or individual metadata.</p></article>
+<article><h2>Protection configuration</h2><p>The private policy is <code>config/carousel-cleanup.dev.json</code> or <code>config/carousel-cleanup.prod.json</code> inside that environment’s gallery root. It contains the approved exact folder, owner consumer, protected filenames, shared consumers, retirement limit, and backup retention. <a href="../fabric/carousel-cleanup.example.json">Sanitized example</a>.</p><pre>{
+  "backupRetentionDays": 30,
+  "maxDeletesPerRun": 20,
+  "targets": {
+    "Power BI Gallery Dev": {
+      "consumerId": "native-power-bi-gallery",
+      "sharedUseReviewed": true,
+      "protectedFiles": ["06-otd-eps.png"],
+      "sharedConsumers": {"another-approved-page": ["05-otd-fc-service.png"]}
+    }
+  }
+}</pre><p>The protected names above are examples. The initial live list is empty because no existing images are shared yet. I register sharing changes before starting publication or cleanup. Ownership, backups, policy files, and detailed receipts stay private.</p></article>
+<article id="status"><h2>Current release status</h2><p>Implementation and isolated dev tests are in progress. A disposable dev removal succeeded through the native connector, but the file was not visible in either SharePoint recycle bin. Recovery-copy restoration is being tested. Production file removal is not enabled; activation needs explicit confirmation if ordinary recycle-bin recovery cannot be verified.</p><p>The TV pipeline, its 8 AM Central schedule, semantic models, and DW_Gold remain unchanged. The separate gallery’s 9:15 AM Central schedule will be preserved.</p></article>
+</main></body></html>

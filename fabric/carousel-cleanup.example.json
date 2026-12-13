@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "backupRetentionDays": 30,
+  "maxDeletesPerRun": 20,
+  "targets": {
+    "Power BI Gallery Dev": {
+      "consumerId": "native-power-bi-gallery",
+      "sharedUseReviewed": true,
+      "protectedFiles": [],
+      "sharedConsumers": {}
+    }
+  }
+}
