@@ -35,7 +35,9 @@ def validate_batch(store, *, batch_id="", environment="prod", expected_count=6):
     if stamp.tzinfo is None or stamp > datetime.now(timezone.utc):
         raise ValueError("Invalid export time")
     entries = manifest.get("images", [])
-    if len(entries) != expected_count or not 1 <= expected_count <= 200:
+    if not isinstance(entries, list) or not 1 <= len(entries) <= 200:
+        raise ValueError("Unexpected image count")
+    if expected_count and len(entries) != expected_count:
         raise ValueError("Unexpected image count")
     from PIL import Image
     seen, images = set(), []

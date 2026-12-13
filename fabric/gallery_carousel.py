@@ -5,13 +5,7 @@ The connection is an approved SharePoint OAuth reference, not a Graph token.
 """
 import copy
 import uuid
-
-
-IMAGE_NAMES = (
-    '01-Warehouse-kpi.png', '02-warehouse-daily-snapshot.png',
-    '03-otd-new-assembly.png', '04-otd-dist-products.png',
-    '05-otd-fc-service.png', '06-otd-eps.png',
-)
+from gallery_manifest_pipeline import manifest_pipeline
 
 
 def wire_carousel(pipeline, *, connection_id, workspace_id, lakehouse_id,
@@ -33,7 +27,9 @@ def wire_carousel(pipeline, *, connection_id, workspace_id, lakehouse_id,
     generate['typeProperties']['parameters']['STAGE_CAROUSEL_IMAGES'] = {'type': 'bool', 'value': True}
     previous = generate['name']
     uploads = []
-    for number, filename in enumerate(IMAGE_NAMES, 1):
+    # Construct one connector endpoint, then parameterize it through the manifest
+    # adapter below. No list of report filenames is embedded in the pipeline.
+    for number, filename in enumerate(('manifest-item.png',), 1):
         upload = dict(name=f'Upload_Carousel_Image_{number}', type='Copy',
             dependsOn=[dict(activity=previous, dependencyConditions=['Succeeded'])],
             policy=dict(timeout='0.00:10:00', retry=0, retryIntervalInSeconds=30,
@@ -58,7 +54,7 @@ def wire_carousel(pipeline, *, connection_id, workspace_id, lakehouse_id,
         previous = upload['name']
     if include_lossless_html:
         result['properties']['parameters']['SHAREPOINT_HTML_FILENAME'] = dict(
-            type='String', defaultValue='power-bi-gallery-dev-latest-lossless.html')
+            type='String', defaultValue='power-bi-gallery-latest.html')
         generate['typeProperties']['parameters'].update(
             STAGE_LOSSLESS_HTML=dict(type='bool', value=True),
             SHAREPOINT_HTML_FILENAME=dict(type='string', value=dict(
@@ -77,5 +73,12 @@ def wire_carousel(pipeline, *, connection_id, workspace_id, lakehouse_id,
             uploads.append(upload)
             previous = name
     email['dependsOn'] = [dict(activity=previous, dependencyConditions=['Succeeded'])]
+    for side in ('ifTrueActivities', 'ifFalseActivities'):
+        for activity in email['typeProperties'].get(side, []):
+            if activity.get('type') == 'TridentNotebook':
+                activity['typeProperties']['parameters'].update(
+                    PUBLICATION_CONFIRMED=dict(type='bool', value=include_lossless_html),
+                    ENVIRONMENT=dict(type='string', value=dict(type='Expression',
+                        value='@pipeline().parameters.ENVIRONMENT')))
     result['properties']['activities'] = [generate, *uploads, email]
-    return result
+    return manifest_pipeline(result)

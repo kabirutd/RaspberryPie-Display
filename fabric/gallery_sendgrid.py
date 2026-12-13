@@ -19,7 +19,7 @@ def attachment_plan(payload, metadata, config, *, approved_recipient):
     filename = metadata['filename']
     if not re.fullmatch(r'[A-Za-z0-9_.-]{1,240}\.html', filename):
         raise ValueError('Unsafe attachment filename')
-    body = '<p>Attached is the validated six-image Power BI gallery. Download the HTML and open it in a browser to use its slider.</p>'
+    body = '<p>Attached is the validated Power BI image gallery. Download the HTML and open it in a browser to use its slider.</p>'
     body += '<p>Batch: ' + html.escape(metadata['batchId']) + '. This is a fixed snapshot; its generation time is not the source-data date.</p>'
     if config.get('galleryUrl'):
         url = config['galleryUrl']
@@ -175,7 +175,9 @@ def reference_mail_pipeline_definition(generation, *, workspace_id, lakehouse_id
         raise ValueError('Unexpected generation activity')
     generate['typeProperties']['parameters']['RETURN_EMAIL_PAYLOAD'] = dict(type='bool', value=False)
     pipeline['properties']['parameters']['SEND_EMAIL_TEST'] = dict(type='Bool', defaultValue=False)
-    params = dict(WORKSPACE_ID=dict(type='string', value=workspace_id),
+    params = dict(ENVIRONMENT=dict(type='string', value=dict(type='Expression', value='@pipeline().parameters.ENVIRONMENT')),
+        PUBLICATION_CONFIRMED=dict(type='bool', value=False),
+        WORKSPACE_ID=dict(type='string', value=workspace_id),
         LAKEHOUSE_ID=dict(type='string', value=lakehouse_id),
         BATCH_ID=dict(type='string', value=dict(type='Expression', value=
             "@json(activity('Prepare_Or_Stage_Gallery').output.result.exitValue).batchId")),

@@ -52,7 +52,7 @@
       },
       "EXPECTED_IMAGE_COUNT": {
         "type": "Int",
-        "defaultValue": 6
+        "defaultValue": 0
       },
       "SLIDE_SECONDS": {
         "type": "Int",
@@ -124,7 +124,11 @@
       },
       "SHAREPOINT_HTML_FILENAME": {
         "type": "String",
-        "defaultValue": "power-bi-gallery-dev-latest-lossless.html"
+        "defaultValue": "power-bi-gallery-latest.html"
+      },
+      "GALLERY_IMAGES_JSON": {
+        "type": "String",
+        "defaultValue": "null"
       }
     },
     "activities": [
@@ -343,6 +347,13 @@
               "value": {
                 "type": "Expression",
                 "value": "@pipeline().parameters.SHAREPOINT_HTML_FILENAME"
+              }
+            },
+            "GALLERY_IMAGES_JSON": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.GALLERY_IMAGES_JSON"
               }
             }
           }

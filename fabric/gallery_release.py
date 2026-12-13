@@ -25,9 +25,12 @@ def daily_profile(tested, *, environment, notebook_id):
     actions = result['properties']['activities']
     expected = ['Prepare_Or_Stage_Gallery'] + [f'Upload_Carousel_Image_{n}' for n in range(1, 7)]
     expected += ['Upload_Lossless_HTML_Archive', 'Upload_Lossless_HTML_Latest', 'Optional_Gallery_Email']
-    if [a['name'] for a in actions] != expected:
+    dynamic = ['Prepare_Or_Stage_Gallery', 'Upload_Carousel_Images', 'Upload_Lossless_HTML_Archive', 'Upload_Lossless_HTML_Latest']
+    names = [a['name'] for a in actions]
+    if names != expected and names not in (dynamic, dynamic + ['Optional_Gallery_Email']):
         raise ValueError('Unexpected tested gallery activity contract')
-    result['properties']['activities'] = actions[:-1]
+    if actions[-1]['name'] == 'Optional_Gallery_Email':
+        result['properties']['activities'] = actions[:-1]
     defaults = result['properties']['parameters']
     destination = STORAGE[environment]
     values = dict(ENVIRONMENT=environment, SOURCE_ENVIRONMENT='prod',
@@ -47,12 +50,12 @@ def daily_profile(tested, *, environment, notebook_id):
                                      else 'Int' if type(value) is int else 'String'))['defaultValue'] = value
     generate = result['properties']['activities'][0]
     generate['typeProperties'].update(workspaceId=destination['workspaceId'], notebookId=notebook_id)
-    for action in result['properties']['activities'][1:]:
+    for action in copy_activities(result['properties']['activities']):
         settings = action['typeProperties']['source']['datasetSettings']['connectionSettings']['properties']
         settings['typeProperties'].update(workspaceId=destination['workspaceId'], artifactId=destination['lakehouseId'])
         settings.pop('externalReferences', None)
     result['properties']['description'] = (
-        'Daily gallery publication only. Completed TV batch read-only; six carousel PNGs and '
+        'Daily gallery publication only. Completed TV batch read-only; manifest-driven carousel PNGs and '
         'dated/latest lossless HTML to the existing private SharePoint pilot. No email or TV mutation.')
     validate_daily_profile(result, environment=environment, notebook_id=notebook_id)
     return result
@@ -69,12 +72,20 @@ def validate_daily_profile(pipeline, *, environment, notebook_id):
     if defaults['BATCH_ID'] or defaults['EMAIL_SENDING_ENABLED'] or defaults['SEND_EMAIL_TEST']:
         raise ValueError('Daily profile must resolve latest without sending email')
     actions = props['activities']
-    if len(actions) != 9 or any(a['type'] != 'Copy' for a in actions[1:]):
-        raise ValueError('Daily profile must contain only generation and eight copies')
+    if [a['type'] for a in actions] not in (['TridentNotebook'] + ['Copy'] * 8, ['TridentNotebook', 'ForEach', 'Copy', 'Copy']):
+        raise ValueError('Unexpected daily publication activity contract')
     if actions[0]['typeProperties']['workspaceId'] != destination['workspaceId'] or actions[0]['typeProperties']['notebookId'] != notebook_id:
         raise ValueError('Notebook activity mapping mismatch')
-    for action in actions[1:]:
+    for action in copy_activities(actions):
         storage = action['typeProperties']['source']['datasetSettings']['connectionSettings']['properties']['typeProperties']
         if storage['workspaceId'] != destination['workspaceId'] or storage['artifactId'] != destination['lakehouseId']:
             raise ValueError('Copy storage mapping mismatch')
     return True
+
+
+def copy_activities(actions):
+    for action in actions:
+        if action['type'] == 'Copy':
+            yield action
+        elif action['type'] == 'ForEach':
+            yield from copy_activities(action['typeProperties']['activities'])

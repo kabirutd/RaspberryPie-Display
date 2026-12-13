@@ -1,6 +1,7 @@
 import copy
 import unittest
 from gallery_release import STORAGE, daily_profile, validate_daily_profile
+from gallery_manifest_pipeline import manifest_pipeline
 
 
 def fixture():
@@ -15,6 +16,21 @@ def fixture():
 
 
 class GalleryReleaseTests(unittest.TestCase):
+    def test_dynamic_profile_maps_the_nested_copy_and_rejects_dev_reference(self):
+        source = fixture()
+        source['properties']['parameters']['EXPECTED_IMAGE_COUNT'] = dict(type='Int', defaultValue=6)
+        source['properties']['activities'][0]['typeProperties']['parameters'] = {}
+        for action in source['properties']['activities'][1:-1]:
+            action['typeProperties']['source']['datasetSettings']['typeProperties'] = dict(location=dict(fileName='prototype.png'))
+            action['typeProperties']['sink'] = dict(datasetSettings=dict(typeProperties=dict(location=dict(fileName='prototype.png'))))
+        result = daily_profile(manifest_pipeline(source), environment='prod', notebook_id='prod-notebook')
+        self.assertEqual(len(result['properties']['activities']), 4)
+        self.assertTrue(validate_daily_profile(result, environment='prod', notebook_id='prod-notebook'))
+        nested = result['properties']['activities'][1]['typeProperties']['activities'][0]
+        nested['typeProperties']['source']['datasetSettings']['connectionSettings']['properties']['typeProperties']['workspaceId'] = STORAGE['dev']['workspaceId']
+        with self.assertRaises(ValueError):
+            validate_daily_profile(result, environment='prod', notebook_id='prod-notebook')
+
     def test_production_maps_all_storage_and_removes_email(self):
         source = fixture()
         saved = copy.deepcopy(source)

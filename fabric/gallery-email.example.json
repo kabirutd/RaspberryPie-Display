@@ -1,0 +1,8 @@
+{
+  "enabled": false,
+  "mode": "both",
+  "recipients": ["me@vinsonprocess.com"],
+  "approvedRecipients": ["me@vinsonprocess.com"],
+  "sitePagesUrl": "https://vinsonprocess.sharepoint.com/sites/DigitalSolutions-MicrsoftFabric2/SitePages",
+  "maxMessageBytes": 20000000
+}

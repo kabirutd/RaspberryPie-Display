@@ -10,7 +10,8 @@ DEFAULTS = {
     "SOURCE_FILES_PATH": "Files/TV-Display",
     "OUTPUT_WORKSPACE_ID": "", "OUTPUT_LAKEHOUSE_ID": "",
     "OUTPUT_FILES_PATH": "Files/TV-Display/gallery-automation-dev",
-    "EXPECTED_IMAGE_COUNT": 6, "SLIDE_SECONDS": 20,
+    "EXPECTED_IMAGE_COUNT": 0, "SLIDE_SECONDS": 20,
+    "GALLERY_IMAGES_JSON": "null",
     "WARNING_HOURS": 36, "ALLOW_WARNING_BATCH": False,
     "DRY_RUN": True, "WRITE_OUTPUT": False,
     "TARGET_CONFIG_JSON": "{}", "AUTH_MODE": "disabled",
@@ -20,7 +21,7 @@ DEFAULTS = {
     "RETURN_EMAIL_PAYLOAD": False, "EMAIL_PAYLOAD_PART": 0,
     "STAGE_CAROUSEL_IMAGES": False,
     "STAGE_LOSSLESS_HTML": False,
-    "SHAREPOINT_HTML_FILENAME": "power-bi-gallery-dev-latest-lossless.html",
+    "SHAREPOINT_HTML_FILENAME": "power-bi-gallery-latest.html",
 }
 
 RUNTIME = r'''import tempfile
@@ -78,15 +79,16 @@ class BatchReader:
 reader = BatchReader()
 business_date = datetime.now(timezone.utc).astimezone(ZoneInfo('America/Chicago')).date().isoformat()
 resolved_batch = BATCH_ID
+selection = json.loads(GALLERY_IMAGES_JSON)
 if not resolved_batch and boolean(RESOLVE_LATEST_BATCH):
     resolved_batch = resolve_latest_batch(reader, business_date=business_date,
         wait_seconds=int(SOURCE_WAIT_SECONDS), poll_seconds=int(SOURCE_POLL_SECONDS))
 payload, result = prepare(reader, batch_id=resolved_batch,
     source_environment=SOURCE_ENVIRONMENT, expected_count=int(EXPECTED_IMAGE_COUNT),
     slide_seconds=int(SLIDE_SECONDS), warning_hours=int(WARNING_HOURS),
-    allow_warning=ALLOW_WARNING_BATCH)
+    allow_warning=ALLOW_WARNING_BATCH, image_names=selection)
 if boolean(RETURN_EMAIL_PAYLOAD):
-    payload, compression = compact_gallery(payload, expected_count=int(EXPECTED_IMAGE_COUNT))
+    payload, compression = compact_gallery(payload, expected_count=result['imageCount'])
     previous_hash = result['htmlSha256']
     result.update(htmlSha256=compression['compactHtmlSha256'], htmlBytes=len(payload),
                   compression=compression)
@@ -100,13 +102,12 @@ if boolean(STAGE_CAROUSEL_IMAGES):
         raise ValueError('Carousel storage mapping differs from approved environment target')
     from image_gallery import validate_batch
     verified_manifest, verified_images = validate_batch(reader, batch_id=result['batchId'],
-        environment=SOURCE_ENVIRONMENT, expected_count=6)
-    expected_names = ['warehouse-kpi.png','warehouse-daily-snapshot.png','otd-new-assembly.png',
-                      'otd-dist-products.png','otd-fc-service.png','otd-eps.png']
-    if [i['imageName'].lower() for i in verified_images] != expected_names:
-        raise ValueError('Carousel image ordering or names differ from approved six-image contract')
-    carousel_relative = OUTPUT_FILES_PATH.removeprefix('Files/') + '/browser-images/' + result['batchId'] + '/images'
-    carousel_root = output + '/browser-images/' + result['batchId']
+        environment=SOURCE_ENVIRONMENT, expected_count=int(EXPECTED_IMAGE_COUNT))
+    if selection is not None:
+        by_name = {i['imageName'].lower(): i for i in verified_images}
+        verified_images = [by_name[n.lower()] for n in selection]
+    carousel_relative = OUTPUT_FILES_PATH.removeprefix('Files/') + '/browser-images/' + result['batchId'] + '/' + result['htmlSha256'] + '/images'
+    carousel_root = output + '/browser-images/' + result['batchId'] + '/' + result['htmlSha256']
     notebookutils.fs.mkdirs(carousel_root + '/images')
     for position, image in enumerate(verified_images, 1):
         name = f"{position:02d}-" + image['imageName']
@@ -133,9 +134,9 @@ if boolean(STAGE_LOSSLESS_HTML):
         raise ValueError('Native HTML staging requires approved gallery file output, with mail payload transport off')
     if actual != storage:
         raise ValueError('Lossless HTML storage differs from approved environment target')
-    if not re.fullmatch(r'power-bi-gallery-dev-[A-Za-z0-9_-]{1,100}-lossless\.html', SHAREPOINT_HTML_FILENAME):
+    if not re.fullmatch(r'power-bi-gallery-[A-Za-z0-9_-]{1,120}\.html', SHAREPOINT_HTML_FILENAME):
         raise ValueError('Invalid dev HTML filename')
-    lossless_payload, lossless_evidence = compact_gallery(payload, max_base64_bytes=12_600_000)
+    lossless_payload, lossless_evidence = compact_gallery(payload, expected_count=result['imageCount'], max_base64_bytes=12_600_000)
     if len(lossless_payload) > 9_000_000:
         raise ValueError('Lossless SharePoint HTML exceeds the 9 MB file budget')
     lossless_hash = hashlib.sha256(lossless_payload).hexdigest()
@@ -153,7 +154,7 @@ if boolean(STAGE_LOSSLESS_HTML):
             raise RuntimeError('Lossless HTML hash mismatch')
     lossless_reference = dict(losslessHtmlPath=OUTPUT_FILES_PATH.removeprefix('Files/') + '/' + result['batchId'] + '/' + lossless_hash,
         losslessHtmlSha256=lossless_hash, losslessHtmlBytes=len(lossless_payload),
-        losslessArchiveFilename='power-bi-gallery-dev-' + result['batchId'] + '-lossless.html',
+        losslessArchiveFilename='power-bi-gallery-' + result['batchId'] + '-' + result['htmlSha256'][:12] + '.html',
         losslessLatestFilename=SHAREPOINT_HTML_FILENAME)
     notebookutils.fs.put(lossless_destination + '/lossless-staged.json',
         json.dumps(dict(batchId=result['batchId'], **lossless_reference, compression=lossless_evidence)),True)
@@ -209,7 +210,7 @@ if write_output:
 response = {k: result[k] for k in
     ('status', 'batchId', 'imageCount', 'htmlSha256', 'publicationAccepted', 'latestChanged', 'emailStatus')}
 if carousel_images:
-    response.update(carouselImagesPath=result['carouselImagesPath'],carouselImageCount=result['carouselImageCount'])
+    response.update(carouselImagesPath=result['carouselImagesPath'],carouselImageCount=result['carouselImageCount'], carouselImages=carousel_images)
 if boolean(RETURN_EMAIL_PAYLOAD):
     if not email_preview:
         raise ValueError('Mail transport requires a validated self-only email configuration')

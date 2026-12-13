@@ -1,0 +1,81 @@
+"""Build batch-specific gallery email from a private recipient JSON file.
+
+No network, credential reads, or sending in this module. The caller supplies the
+validated original HTML and checks publication before enabling transport.
+"""
+import base64
+import hashlib
+import html
+import json
+import re
+from urllib.parse import urlparse, quote
+
+from gallery_attachment import compact_gallery
+
+
+def recipients(config):
+    def normalize(values):
+        if not isinstance(values, list) or not 1 <= len(values) <= 50:
+            raise ValueError('Supply 1–50 approved work email addresses')
+        result = []
+        for value in values:
+            if not isinstance(value, str) or not re.fullmatch(
+                    r'[A-Za-z0-9._+\-]+@vinsonprocess\.com', value.strip(), re.I):
+                raise ValueError('Only approved Vinson work addresses are supported')
+            result.append(value.strip().lower())
+        if len(set(result)) != len(result):
+            raise ValueError('Duplicate email recipient')
+        return sorted(result)
+    actual = normalize(config.get('recipients'))
+    if actual != normalize(config.get('approvedRecipients')):
+        raise ValueError('Recipients differ from the approved JSON list')
+    return actual
+
+
+def prepare_delivery(payload, metadata, config):
+    if type(config.get('enabled', False)) is not bool:
+        raise ValueError('Email enabled flag must be a Boolean')
+    to = recipients(config)
+    batch = metadata['batchId']
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', batch):
+        raise ValueError('Invalid gallery batch ID')
+    if hashlib.sha256(payload).hexdigest() != metadata['htmlSha256']:
+        raise ValueError('Stored gallery hash mismatch')
+    mode = config.get('mode', 'both')
+    if mode not in ('link', 'attachment', 'both'):
+        raise ValueError('Email mode must be link, attachment, or both')
+    site = config.get('sitePagesUrl', '').rstrip('/')
+    parsed = urlparse(site)
+    if (parsed.scheme != 'https' or parsed.hostname != 'vinsonprocess.sharepoint.com'
+            or parsed.path != '/sites/DigitalSolutions-MicrsoftFabric2/SitePages'
+            or parsed.query or parsed.fragment or parsed.username or parsed.port):
+        raise ValueError('Email links must use the approved private Site Pages destination')
+    count = int(metadata['imageCount'])
+    if not 1 <= count <= 200:
+        raise ValueError('Invalid gallery image count')
+    compact, evidence = compact_gallery(payload, expected_count=count, max_base64_bytes=25_000_000)
+    filename = 'power-bi-gallery-' + batch + '-' + metadata['htmlSha256'][:12] + '.html'
+    archive = site + '/' + quote(filename)
+    latest = site + '/power-bi-gallery-latest.html'
+    body = '<p>Hi,</p><p>The latest Power BI report images are ready.</p>'
+    if mode in ('link', 'both'):
+        body += '<p><a href="' + html.escape(archive, quote=True) + '">Open this report gallery</a></p>'
+        body += '<p><a href="' + html.escape(latest, quote=True) + '">Open the latest gallery</a> (updates with later runs).</p>'
+    if mode in ('attachment', 'both'):
+        body += '<p>The attached HTML contains ' + str(count) + ' images. Download it and open it in a browser to browse the slides offline.</p>'
+    body += '<p>Batch: ' + html.escape(batch) + '. These are static report snapshots, not interactive Power BI reports.</p>'
+    envelope = dict(personalizations=[dict(to=[dict(email=email)]) for email in to],
+        subject='Power BI report gallery — ' + batch[:8],
+        content=[dict(type='text/html', value=body)],
+        **{'from': dict(email='FabricAlerts@vinsonprocess.com', name='Vinson Reports')})
+    if mode in ('attachment', 'both'):
+        envelope['attachments'] = [dict(filename=filename, type='text/html',
+            disposition='attachment', content=base64.b64encode(compact).decode('ascii'))]
+    if len(json.dumps(envelope).encode()) > int(config.get('maxMessageBytes', 20_000_000)):
+        raise ValueError('Gallery email exceeds the configured message budget')
+    key = hashlib.sha256(json.dumps(dict(batchId=batch, htmlSha256=evidence['compactHtmlSha256'],
+        recipients=to, mode=mode, archiveUrl=archive), sort_keys=True).encode()).hexdigest()
+    return compact, envelope, dict(deliveryKey=key, batchId=batch,
+        attachmentSha256=evidence['compactHtmlSha256'], attachmentBytes=len(compact),
+        recipientCount=len(to), recipients=to, imageCount=count, mode=mode,
+        archiveUrl=archive, latestUrl=latest, compression=evidence)

@@ -80,13 +80,22 @@ def freshness_label(manifest, allow_warning=False):
 
 
 def prepare(store, *, batch_id, source_environment, expected_count=6,
-            slide_seconds=20, warning_hours=36, allow_warning=False):
+            slide_seconds=20, warning_hours=36, allow_warning=False, image_names=None):
     if not batch_id:
         raise ValueError("Supply the exact successful export batch ID")
     manifest, images = validate_batch(store, batch_id=batch_id,
                                      environment=source_environment,
                                      expected_count=int(expected_count))
     label = freshness_label(manifest, boolean(allow_warning))
+    if image_names is not None:
+        if (not isinstance(image_names, list) or not image_names
+                or any(not isinstance(n, str) for n in image_names)
+                or len({n.lower() for n in image_names}) != len(image_names)):
+            raise ValueError('Gallery selection must contain unique image names')
+        by_name = {i['imageName'].lower(): i for i in images}
+        if any(n.lower() not in by_name for n in image_names):
+            raise ValueError('Selected gallery image is missing from the successful batch')
+        images = [by_name[n.lower()] for n in image_names]
     render_manifest = {**manifest, "freshness": {**manifest.get("freshness", {}),
         "galleryExportDecision": manifest.get("freshnessValidation"), "galleryStatus": label}}
     page = render_gallery(render_manifest, images, slide_seconds=int(slide_seconds),
