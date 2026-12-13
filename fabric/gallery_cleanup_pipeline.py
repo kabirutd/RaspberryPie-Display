@@ -5,7 +5,7 @@ import copy
 def with_carousel_cleanup(pipeline, *, workspace_id, notebook_id):
     result=copy.deepcopy(pipeline)
     props=result['properties'];actions=props['activities']
-    if any(a['name']=='Optional_Carousel_Cleanup' for a in actions):
+    if any(a['name'] in ('Optional_Carousel_Cleanup','Plan_Carousel_Cleanup') for a in actions):
         raise ValueError('Cleanup already wired; reconcile its tested definition')
     names=[a['name'] for a in actions]
     if names[:4]!=['Prepare_Or_Stage_Gallery','Upload_Carousel_Images','Upload_Lossless_HTML_Archive','Upload_Lossless_HTML_Latest']:
@@ -36,6 +36,7 @@ def with_carousel_cleanup(pipeline, *, workspace_id, notebook_id):
                 'MODE':dict(type='string',value=mode),
                 'CAROUSEL_FOLDER_PATH':dict(type='string',value=expression('@pipeline().parameters.CAROUSEL_FOLDER_PATH')),
                 'PUBLICATION_CONFIRMED':dict(type='bool',value=True),
+                'CLEANUP_ENABLED':dict(type='bool',value=expression('@pipeline().parameters.CAROUSEL_CLEANUP_ENABLED')),
                 'DELETE_ENABLED':dict(type='bool',value=expression('@pipeline().parameters.CAROUSEL_DELETE_ENABLED')),
                 'PUBLICATION_JSON':dict(type='string',value=expression("@string(activity('Prepare_Or_Stage_Gallery').output.result.exitValue)")),
                 'INVENTORY_JSON':dict(type='string',value=expression("@string(activity('"+('Read_Carousel_Inventory_After' if mode=='commit' else 'Read_Carousel_Inventory')+"').output.childItems)"))
@@ -60,10 +61,11 @@ def with_carousel_cleanup(pipeline, *, workspace_id, notebook_id):
         backup_loop,helper('Verify_Carousel_Backups','verify','Backup_Retired_Carousel_Images'),remove_loop,
         inventory('Read_Carousel_Inventory_After','Remove_Verified_Retired_Images'),
         helper('Commit_Carousel_Cleanup','commit','Read_Carousel_Inventory_After')]
-    wrapper=dict(name='Optional_Carousel_Cleanup',type='IfCondition',dependsOn=depends('Upload_Lossless_HTML_Latest'),
-        typeProperties=dict(expression=expression('@pipeline().parameters.CAROUSEL_CLEANUP_ENABLED'),ifTrueActivities=sequence,ifFalseActivities=[]))
+    # Fabric rejects ForEach under IfCondition. Keep loops at the top level;
+    # disabled helpers return empty candidate lists without reading policy/state.
+    sequence[0]['dependsOn']=depends('Upload_Lossless_HTML_Latest')
     for action in actions[4:]:
         for dependency in action.get('dependsOn',[]):
-            if dependency['activity']=='Upload_Lossless_HTML_Latest':dependency['activity']=wrapper['name']
-    props['activities']=[*actions[:4],wrapper,*actions[4:]]
+            if dependency['activity']=='Upload_Lossless_HTML_Latest':dependency['activity']='Commit_Carousel_Cleanup'
+    props['activities']=[*actions[:4],*sequence,*actions[4:]]
     return result

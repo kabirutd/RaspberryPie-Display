@@ -32,9 +32,10 @@ class CarouselCleanupTests(unittest.TestCase):
     def test_pipeline_cleanup_is_after_publication_and_disabled_by_default(self):
         result=with_carousel_cleanup(self.pipeline_fixture(),workspace_id='dev',notebook_id='helper')
         self.assertFalse(result['properties']['parameters']['CAROUSEL_DELETE_ENABLED']['defaultValue'])
-        wrapper=result['properties']['activities'][-1]
-        self.assertEqual(wrapper['dependsOn'][0]['activity'],'Upload_Lossless_HTML_Latest')
-        actions=list(walk_activities([wrapper]));remove=next(a for a in actions if a['type']=='Delete')
+        sequence=result['properties']['activities'][4:]
+        self.assertEqual(sequence[0]['dependsOn'][0]['activity'],'Upload_Lossless_HTML_Latest')
+        self.assertFalse(any(a['type']=='IfCondition' for a in sequence))
+        actions=list(walk_activities(sequence));remove=next(a for a in actions if a['type']=='Delete')
         self.assertFalse(remove['typeProperties']['storeSettings']['recursive'])
         self.assertEqual(remove['typeProperties']['datasetSettings']['typeProperties']['location']['fileName']['value'],'@item().name')
         self.assertEqual(remove['policy']['retry'],0)

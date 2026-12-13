@@ -5,7 +5,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 PARAMETERS = dict(ENVIRONMENT='dev', WORKSPACE_ID='', LAKEHOUSE_ID='', MODE='plan',
     RUN_ID='', CAROUSEL_FOLDER_PATH='', PUBLICATION_JSON='{}', INVENTORY_JSON='[]',
-    PUBLICATION_CONFIRMED=False, DELETE_ENABLED=False)
+    PUBLICATION_CONFIRMED=False, DELETE_ENABLED=False, CLEANUP_ENABLED=False)
 RUNTIME = r'''import hashlib,json,re,tempfile
 from pathlib import Path
 from datetime import datetime,timezone
@@ -15,7 +15,9 @@ from gallery_carousel_cleanup import digest,folder,target_policy,empty_ledger,pl
 storage={'dev':('6b0aa155-8df2-4c63-b7f5-4480e7126d9b','8c4f1204-7d92-4e8c-a705-7283a4be4bb5'),
          'prod':('1c4fa557-f851-45a5-9cb1-9265902af95a','0aa31311-c887-4f14-9a9a-dbc1b2830c16')}
 if ENVIRONMENT not in storage or (WORKSPACE_ID,LAKEHOUSE_ID)!=storage[ENVIRONMENT]:raise ValueError('Cleanup storage mapping mismatch')
-if PUBLICATION_CONFIRMED is not True or type(DELETE_ENABLED) is not bool:raise ValueError('Cleanup requires successful publication and Boolean controls')
+if PUBLICATION_CONFIRMED is not True or type(DELETE_ENABLED) is not bool or type(CLEANUP_ENABLED) is not bool:raise ValueError('Cleanup requires successful publication and Boolean controls')
+if CLEANUP_ENABLED is False:
+    notebookutils.notebook.exit(json.dumps(dict(status='CleanupDisabled',candidates=[],deleteCandidates=[],backupFolder='',candidateCount=0)))
 if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',RUN_ID):raise ValueError('Invalid cleanup run reference')
 folder(CAROUSEL_FOLDER_PATH)
 root=f'abfss://{WORKSPACE_ID}@onelake.dfs.fabric.microsoft.com/{LAKEHOUSE_ID}/Files/TV-Display/gallery-automation-{ENVIRONMENT}'

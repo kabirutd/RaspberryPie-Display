@@ -26,14 +26,15 @@ def daily_profile(tested, *, environment, notebook_id, cleanup_notebook_id=None,
     expected = ['Prepare_Or_Stage_Gallery'] + [f'Upload_Carousel_Image_{n}' for n in range(1, 7)]
     expected += ['Upload_Lossless_HTML_Archive', 'Upload_Lossless_HTML_Latest', 'Optional_Gallery_Email']
     dynamic = ['Prepare_Or_Stage_Gallery', 'Upload_Carousel_Images', 'Upload_Lossless_HTML_Archive', 'Upload_Lossless_HTML_Latest']
-    with_cleanup = dynamic + ['Optional_Carousel_Cleanup']
+    with_cleanup = dynamic + ['Read_Carousel_Inventory','Plan_Carousel_Cleanup','Backup_Retired_Carousel_Images',
+        'Verify_Carousel_Backups','Remove_Verified_Retired_Images','Read_Carousel_Inventory_After','Commit_Carousel_Cleanup']
     names = [a['name'] for a in actions]
     if names != expected and names not in (dynamic, dynamic + ['Optional_Gallery_Email'], with_cleanup, with_cleanup + ['Optional_Gallery_Email']):
         raise ValueError('Unexpected tested gallery activity contract')
     if actions[-1]['name'] == 'Optional_Gallery_Email':
         result['properties']['activities'] = actions[:-1]
     defaults = result['properties']['parameters']
-    if 'Optional_Carousel_Cleanup' in names:
+    if 'Plan_Carousel_Cleanup' in names:
         if not carousel_folder_path:
             raise ValueError('Explicit carousel folder mapping required for cleanup')
         defaults['CAROUSEL_FOLDER_PATH']['defaultValue'] = carousel_folder_path
@@ -86,7 +87,7 @@ def validate_daily_profile(pipeline, *, environment, notebook_id, cleanup_notebo
     if defaults['BATCH_ID'] or defaults['EMAIL_SENDING_ENABLED'] or defaults['SEND_EMAIL_TEST']:
         raise ValueError('Daily profile must resolve latest without sending email')
     actions = props['activities']
-    if [a['type'] for a in actions] not in (['TridentNotebook'] + ['Copy'] * 8, ['TridentNotebook', 'ForEach', 'Copy', 'Copy'], ['TridentNotebook', 'ForEach', 'Copy', 'Copy', 'IfCondition']):
+    if [a['type'] for a in actions] not in (['TridentNotebook'] + ['Copy'] * 8, ['TridentNotebook', 'ForEach', 'Copy', 'Copy'], ['TridentNotebook', 'ForEach', 'Copy', 'Copy','GetMetadata','TridentNotebook','ForEach','TridentNotebook','ForEach','GetMetadata','TridentNotebook']):
         raise ValueError('Unexpected daily publication activity contract')
     if actions[0]['typeProperties']['workspaceId'] != destination['workspaceId'] or actions[0]['typeProperties']['notebookId'] != notebook_id:
         raise ValueError('Notebook activity mapping mismatch')
