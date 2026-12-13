@@ -94,10 +94,10 @@ if boolean(RETURN_EMAIL_PAYLOAD):
 # The native connector copies these validated files; the notebook does not read OAuth credentials.
 carousel_images = []
 if boolean(STAGE_CAROUSEL_IMAGES):
-    if ENVIRONMENT != 'dev' or not write_output or AUTH_MODE != 'disabled':
-        raise ValueError('Carousel staging is restricted to isolated dev output')
-    if OUTPUT_WORKSPACE_ID != '6b0aa155-8df2-4c63-b7f5-4480e7126d9b' or OUTPUT_LAKEHOUSE_ID != '8c4f1204-7d92-4e8c-a705-7283a4be4bb5':
-        raise ValueError('Carousel storage mapping differs from approved dev target')
+    if ENVIRONMENT not in ('dev', 'prod') or not write_output or AUTH_MODE != 'disabled':
+        raise ValueError('Carousel staging is restricted to approved gallery output')
+    if actual != storage:
+        raise ValueError('Carousel storage mapping differs from approved environment target')
     from image_gallery import validate_batch
     verified_manifest, verified_images = validate_batch(reader, batch_id=result['batchId'],
         environment=SOURCE_ENVIRONMENT, expected_count=6)
@@ -129,10 +129,10 @@ if boolean(STAGE_CAROUSEL_IMAGES):
 # Prepare a lossless, self-contained HTML file for native SharePoint Copy.
 lossless_reference = {}
 if boolean(STAGE_LOSSLESS_HTML):
-    if ENVIRONMENT != 'dev' or not write_output or AUTH_MODE != 'disabled' or boolean(RETURN_EMAIL_PAYLOAD):
-        raise ValueError('Native HTML staging requires isolated dev file output, with mail payload transport off')
-    if OUTPUT_WORKSPACE_ID != '6b0aa155-8df2-4c63-b7f5-4480e7126d9b' or OUTPUT_LAKEHOUSE_ID != '8c4f1204-7d92-4e8c-a705-7283a4be4bb5':
-        raise ValueError('Lossless HTML storage differs from approved dev target')
+    if ENVIRONMENT not in ('dev', 'prod') or not write_output or AUTH_MODE != 'disabled' or boolean(RETURN_EMAIL_PAYLOAD):
+        raise ValueError('Native HTML staging requires approved gallery file output, with mail payload transport off')
+    if actual != storage:
+        raise ValueError('Lossless HTML storage differs from approved environment target')
     if not re.fullmatch(r'power-bi-gallery-dev-[A-Za-z0-9_-]{1,100}-lossless\.html', SHAREPOINT_HTML_FILENAME):
         raise ValueError('Invalid dev HTML filename')
     lossless_payload, lossless_evidence = compact_gallery(payload, max_base64_bytes=12_600_000)

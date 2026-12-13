@@ -1,0 +1,80 @@
+"""Explicit daily gallery mappings. No network, credentials, or TV pipeline edits."""
+import copy
+import json
+
+
+STORAGE = {
+    'dev': dict(workspaceId='6b0aa155-8df2-4c63-b7f5-4480e7126d9b',
+                lakehouseId='8c4f1204-7d92-4e8c-a705-7283a4be4bb5',
+                filesPath='Files/TV-Display/gallery-automation-dev'),
+    'prod': dict(workspaceId='1c4fa557-f851-45a5-9cb1-9265902af95a',
+                 lakehouseId='0aa31311-c887-4f14-9a9a-dbc1b2830c16',
+                 filesPath='Files/TV-Display/gallery-automation-prod'),
+}
+
+
+def daily_profile(tested, *, environment, notebook_id):
+    """Use the existing private SharePoint pilot destinations intentionally.
+
+    Separate daily profile has no email activity or mail-credential reference.
+    Only completed same-Central-day exports qualify for automatic selection.
+    """
+    if environment not in STORAGE:
+        raise ValueError('Explicit dev/prod environment required')
+    result = copy.deepcopy(tested)
+    actions = result['properties']['activities']
+    expected = ['Prepare_Or_Stage_Gallery'] + [f'Upload_Carousel_Image_{n}' for n in range(1, 7)]
+    expected += ['Upload_Lossless_HTML_Archive', 'Upload_Lossless_HTML_Latest', 'Optional_Gallery_Email']
+    if [a['name'] for a in actions] != expected:
+        raise ValueError('Unexpected tested gallery activity contract')
+    result['properties']['activities'] = actions[:-1]
+    defaults = result['properties']['parameters']
+    destination = STORAGE[environment]
+    values = dict(ENVIRONMENT=environment, SOURCE_ENVIRONMENT='prod',
+        SOURCE_WORKSPACE_ID=STORAGE['prod']['workspaceId'],
+        SOURCE_LAKEHOUSE_ID=STORAGE['prod']['lakehouseId'],
+        SOURCE_FILES_PATH='Files/TV-Display',
+        OUTPUT_WORKSPACE_ID=destination['workspaceId'],
+        OUTPUT_LAKEHOUSE_ID=destination['lakehouseId'], OUTPUT_FILES_PATH=destination['filesPath'],
+        BATCH_ID='', RESOLVE_LATEST_BATCH=True, SOURCE_WAIT_SECONDS=600, SOURCE_POLL_SECONDS=30,
+        DRY_RUN=True, WRITE_OUTPUT=True, AUTH_MODE='disabled',
+        EMAIL_PREPARE_PREVIEW=False, EMAIL_SENDING_ENABLED=False,
+        EMAIL_CONFIG_JSON='{}', EMAIL_CONFIG_FILES_PATH='', RETURN_EMAIL_PAYLOAD=False,
+        SEND_EMAIL_TEST=False, ALLOW_WARNING_BATCH=True,
+        TARGET_CONFIG_JSON=json.dumps(dict(environment=environment, approvedStorage=STORAGE)))
+    for key, value in values.items():
+        defaults.setdefault(key, dict(type='Bool' if type(value) is bool
+                                     else 'Int' if type(value) is int else 'String'))['defaultValue'] = value
+    generate = result['properties']['activities'][0]
+    generate['typeProperties'].update(workspaceId=destination['workspaceId'], notebookId=notebook_id)
+    for action in result['properties']['activities'][1:]:
+        settings = action['typeProperties']['source']['datasetSettings']['connectionSettings']['properties']
+        settings['typeProperties'].update(workspaceId=destination['workspaceId'], artifactId=destination['lakehouseId'])
+        settings.pop('externalReferences', None)
+    result['properties']['description'] = (
+        'Daily gallery publication only. Completed TV batch read-only; six carousel PNGs and '
+        'dated/latest lossless HTML to the existing private SharePoint pilot. No email or TV mutation.')
+    validate_daily_profile(result, environment=environment, notebook_id=notebook_id)
+    return result
+
+
+def validate_daily_profile(pipeline, *, environment, notebook_id):
+    destination = STORAGE[environment]
+    props = pipeline['properties']
+    defaults = {k: v.get('defaultValue') for k, v in props['parameters'].items()}
+    for key, expected in [('ENVIRONMENT', environment), ('OUTPUT_WORKSPACE_ID', destination['workspaceId']),
+                          ('OUTPUT_LAKEHOUSE_ID', destination['lakehouseId']), ('OUTPUT_FILES_PATH', destination['filesPath'])]:
+        if defaults[key] != expected:
+            raise ValueError('Gallery mapping mismatch: ' + key)
+    if defaults['BATCH_ID'] or defaults['EMAIL_SENDING_ENABLED'] or defaults['SEND_EMAIL_TEST']:
+        raise ValueError('Daily profile must resolve latest without sending email')
+    actions = props['activities']
+    if len(actions) != 9 or any(a['type'] != 'Copy' for a in actions[1:]):
+        raise ValueError('Daily profile must contain only generation and eight copies')
+    if actions[0]['typeProperties']['workspaceId'] != destination['workspaceId'] or actions[0]['typeProperties']['notebookId'] != notebook_id:
+        raise ValueError('Notebook activity mapping mismatch')
+    for action in actions[1:]:
+        storage = action['typeProperties']['source']['datasetSettings']['connectionSettings']['properties']['typeProperties']
+        if storage['workspaceId'] != destination['workspaceId'] or storage['artifactId'] != destination['lakehouseId']:
+            raise ValueError('Copy storage mapping mismatch')
+    return True
