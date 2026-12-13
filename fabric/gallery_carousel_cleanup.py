@@ -125,7 +125,10 @@ def commit_cleanup(plan, checked, ledger, policy, inventory, *, run_id, now):
     for image in checked['changed']:
         result['assets'][image['name'].lower()]['state'] = 'held-modified'
     for key, image in current.items():
-        result['assets'][key] = dict(image, state='active', owner=plan['consumerId'], batchId=plan['batchId'])
+        prior = result['assets'].get(key, {})
+        result['assets'][key] = dict(image, state='active', owner=prior.get('owner', plan['consumerId']), batchId=plan['batchId'])
+        if prior.get('shared') is True:
+            result['assets'][key]['shared'] = True
     result['generation'] += 1
     result['history'] = ([dict(runId=run_id, batchId=plan['batchId'], htmlSha256=plan['htmlSha256'],
                              completedUtc=now, images=list(current.values()))] + result.get('history', []))[:2]

@@ -64,7 +64,8 @@ class CarouselCleanupTests(unittest.TestCase):
         self.assertEqual(unchanged,ledger);self.assertEqual(result['status'],'PreviewVerified')
 
     def test_only_hash_verified_retirement_commits_and_preserves_shared_assets(self):
-        pub,inv,ledger,policy=fixture();plan=plan_cleanup(pub,inv,ledger,policy,folder_path='Gallery')
+        pub,inv,ledger,policy=fixture();ledger['assets']['current.png']['shared']=True
+        plan=plan_cleanup(pub,inv,ledger,policy,folder_path='Gallery')
         checked=verify_backups(plan,{'retired.png':dict(sha256='a'*64,bytes=10)},ledger,policy,delete_enabled=True)
         with self.assertRaises(ValueError):commit_cleanup(plan,checked,ledger,policy,inv,run_id='run',now='now')
         inv=[x for x in inv if x['name']!='retired.png']
@@ -72,6 +73,7 @@ class CarouselCleanupTests(unittest.TestCase):
         self.assertEqual(updated['assets']['retired.png']['state'],'retired')
         self.assertEqual(updated['assets']['changed.png']['state'],'held-modified')
         self.assertEqual(updated['assets']['shared.png']['state'],'active')
+        self.assertTrue(updated['assets']['current.png']['shared'])
         self.assertEqual(result['removed'],1)
 
     def test_policy_or_ledger_changes_block_removal(self):
