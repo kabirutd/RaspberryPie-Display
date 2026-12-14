@@ -34,6 +34,7 @@ def daily_profile(tested, *, environment, notebook_id, cleanup_notebook_id=None,
     if actions[-1]['name'] == 'Optional_Gallery_Email':
         result['properties']['activities'] = actions[:-1]
     defaults = result['properties']['parameters']
+    defaults.setdefault('GALLERY_TITLE', dict(type='String', defaultValue='Power BI Report Snapshots — Operations'))
     if 'Plan_Carousel_Cleanup' in names:
         if not carousel_folder_path:
             raise ValueError('Explicit carousel folder mapping required for cleanup')
@@ -58,6 +59,8 @@ def daily_profile(tested, *, environment, notebook_id, cleanup_notebook_id=None,
                                      else 'Int' if type(value) is int else 'String'))['defaultValue'] = value
     generate = result['properties']['activities'][0]
     generate['typeProperties'].update(workspaceId=destination['workspaceId'], notebookId=notebook_id)
+    generate['typeProperties'].setdefault('parameters', {})['GALLERY_TITLE'] = dict(type='string',
+        value=dict(type='Expression', value='@pipeline().parameters.GALLERY_TITLE'))
     for action in walk_activities(result['properties']['activities']):
         if action['type'] == 'TridentNotebook' and action['name'] != generate['name']:
             if not cleanup_notebook_id:

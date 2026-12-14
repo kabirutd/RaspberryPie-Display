@@ -12,6 +12,7 @@ DEFAULTS = {
     "OUTPUT_FILES_PATH": "Files/TV-Display/gallery-automation-dev",
     "EXPECTED_IMAGE_COUNT": 0, "SLIDE_SECONDS": 20,
     "GALLERY_IMAGES_JSON": "null",
+    "GALLERY_TITLE": "Power BI Report Snapshots — Operations",
     "WARNING_HOURS": 36, "ALLOW_WARNING_BATCH": False,
     "DRY_RUN": True, "WRITE_OUTPUT": False,
     "TARGET_CONFIG_JSON": "{}", "AUTH_MODE": "disabled",
@@ -86,7 +87,7 @@ if not resolved_batch and boolean(RESOLVE_LATEST_BATCH):
 payload, result = prepare(reader, batch_id=resolved_batch,
     source_environment=SOURCE_ENVIRONMENT, expected_count=int(EXPECTED_IMAGE_COUNT),
     slide_seconds=int(SLIDE_SECONDS), warning_hours=int(WARNING_HOURS),
-    allow_warning=ALLOW_WARNING_BATCH, image_names=selection)
+    allow_warning=ALLOW_WARNING_BATCH, image_names=selection, gallery_title=GALLERY_TITLE)
 if boolean(RETURN_EMAIL_PAYLOAD):
     payload, compression = compact_gallery(payload, expected_count=result['imageCount'])
     previous_hash = result['htmlSha256']

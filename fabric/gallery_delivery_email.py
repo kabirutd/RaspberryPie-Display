@@ -53,11 +53,16 @@ def prepare_delivery(payload, metadata, config):
     count = int(metadata['imageCount'])
     if not 1 <= count <= 200:
         raise ValueError('Invalid gallery image count')
+    title = metadata.get('galleryTitle', 'Power BI Report Snapshots — Operations')
+    if (not isinstance(title, str) or not 1 <= len(title.strip()) <= 160
+            or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in title)):
+        raise ValueError('Gallery email title must be a short single line')
+    title = title.strip()
     compact, evidence = compact_gallery(payload, expected_count=count, max_base64_bytes=25_000_000)
     filename = 'power-bi-gallery-' + batch + '-' + metadata['htmlSha256'][:12] + '.html'
     archive = site + '/' + quote(filename)
     latest = site + '/power-bi-gallery-latest.html'
-    body = '<p>Hi,</p><p>The latest Power BI report images are ready.</p>'
+    body = '<p>Hi,</p><p><strong>' + html.escape(title) + '</strong></p><p>The latest report images are ready.</p>'
     if mode in ('link', 'both'):
         body += '<p><a href="' + html.escape(archive, quote=True) + '">Open this report gallery</a></p>'
         body += '<p><a href="' + html.escape(latest, quote=True) + '">Open the latest gallery</a> (updates with later runs).</p>'
@@ -65,7 +70,7 @@ def prepare_delivery(payload, metadata, config):
         body += '<p>The attached HTML contains ' + str(count) + ' images. Download it and open it in a browser to browse the slides offline.</p>'
     body += '<p>Batch: ' + html.escape(batch) + '. These are static report snapshots, not interactive Power BI reports.</p>'
     envelope = dict(personalizations=[dict(to=[dict(email=email)]) for email in to],
-        subject='Power BI report gallery — ' + batch[:8],
+        subject=title,
         content=[dict(type='text/html', value=body)],
         **{'from': dict(email='FabricAlerts@vinsonprocess.com', name='Vinson Reports')})
     if mode in ('attachment', 'both'):
@@ -77,5 +82,5 @@ def prepare_delivery(payload, metadata, config):
         recipients=to, mode=mode, archiveUrl=archive), sort_keys=True).encode()).hexdigest()
     return compact, envelope, dict(deliveryKey=key, batchId=batch,
         attachmentSha256=evidence['compactHtmlSha256'], attachmentBytes=len(compact),
-        recipientCount=len(to), recipients=to, imageCount=count, mode=mode,
+        recipientCount=len(to), recipients=to, imageCount=count, galleryTitle=title, mode=mode,
         archiveUrl=archive, latestUrl=latest, compression=evidence)

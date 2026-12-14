@@ -32,7 +32,8 @@ with tempfile.TemporaryDirectory() as folder:
     payload=page.read_bytes()
 config=json.loads(notebookutils.fs.head(root+'/config/email.'+ENVIRONMENT+'.json',65536))
 gallery_data=json.loads(re.search(r'<script id="gallery-data" type="application/json">(.*?)</script>',payload.decode(),re.S).group(1))
-compact,body,evidence=prepare_delivery(payload,dict(batchId=BATCH_ID,htmlSha256=HTML_SHA256,imageCount=len(gallery_data['slides'])),config)
+compact,body,evidence=prepare_delivery(payload,dict(batchId=BATCH_ID,htmlSha256=HTML_SHA256,
+    imageCount=len(gallery_data['slides']),galleryTitle=gallery_data.get('galleryTitle','Power BI Report Snapshots — Operations')),config)
 checkpoint=root+'/config/mail-daily-'+evidence['deliveryKey']+'.json'
 enabled=SEND_ENABLED and config.get('enabled',False)
 if enabled and notebookutils.fs.exists(checkpoint):
@@ -57,7 +58,7 @@ else:
 SENDGRID_API_KEY=''
 del body
 notebookutils.notebook.exit(json.dumps(dict(outcome,batchId=BATCH_ID,
-    imageCount=evidence['imageCount'],recipientCount=evidence['recipientCount'],attachmentBytes=len(compact),
+    imageCount=evidence['imageCount'],galleryTitle=evidence['galleryTitle'],recipientCount=evidence['recipientCount'],attachmentBytes=len(compact),
     attachmentSha256=evidence['attachmentSha256'])))
 '''
 
