@@ -2,12 +2,16 @@
 import copy
 
 
-def with_delivery(published, *, workspace_id, sender_notebook_id, secret_activity):
+def with_delivery(published, *, workspace_id, sender_notebook_id, secret_activity,
+                  send_parameter='SEND_EMAIL_TEST'):
     result = copy.deepcopy(published)
     actions = result['properties']['activities']
     if actions[-1]['name'] == 'Optional_Gallery_Email':
         actions.pop()
-    if actions[-1]['name'] != 'Upload_Lossless_HTML_Latest' or not any(a['name'] in ('Upload_Carousel_Images', 'Upload_Carousel_Image_1') for a in actions):
+    if send_parameter not in ('SEND_EMAIL_TEST', 'SEND_GALLERY_EMAIL'):
+        raise ValueError('Unknown gallery email control')
+    after = actions[-1]['name']
+    if after not in ('Upload_Lossless_HTML_Latest', 'Commit_Carousel_Cleanup') or not any(a['name'] in ('Upload_Carousel_Images', 'Upload_Carousel_Image_1') for a in actions):
         raise ValueError('Email must follow the complete gallery publication flow')
     key = copy.deepcopy(secret_activity)
     if key.get('name') != 'GetSendGridKey' or key.get('type') != 'WebActivity':
@@ -32,9 +36,9 @@ def with_delivery(published, *, workspace_id, sender_notebook_id, secret_activit
             typeProperties=dict(workspaceId=workspace_id, notebookId=sender_notebook_id, parameters=parameters))
 
     actions.append(dict(name='Optional_Gallery_Email', type='IfCondition',
-        dependsOn=[dict(activity='Upload_Lossless_HTML_Latest', dependencyConditions=['Succeeded'])],
-        typeProperties=dict(expression=expr('@pipeline().parameters.SEND_EMAIL_TEST'),
+        dependsOn=[dict(activity=after, dependencyConditions=['Succeeded'])],
+        typeProperties=dict(expression=expr('@pipeline().parameters.'+send_parameter),
             ifTrueActivities=[key, sender('Send_Gallery_Email', True)],
             ifFalseActivities=[sender('Validate_Gallery_Email_NoSend', False)])))
-    result['properties']['parameters']['SEND_EMAIL_TEST'] = dict(type='Bool', defaultValue=False)
+    result['properties']['parameters'][send_parameter] = dict(type='Bool', defaultValue=False)
     return result

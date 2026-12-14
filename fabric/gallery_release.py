@@ -117,3 +117,48 @@ def walk_activities(actions):
         yield action
         for key in ('activities', 'ifTrueActivities', 'ifFalseActivities'):
             yield from walk_activities(action.get('typeProperties', {}).get(key, []))
+
+
+def daily_email_profile(tested, *, environment, notebook_id, cleanup_notebook_id,
+                        carousel_folder_path, sender_notebook_id, secret_activity,
+                        email_enabled=False):
+    """Map the tested publication and sender using an explicit credential activity.
+
+    Publishing a new production credential path requires separate approval.
+    Generic candidates stay no-send. Recipient addresses live only in OneLake.
+    """
+    from gallery_delivery_pipeline import with_delivery
+    if type(email_enabled) is not bool or not sender_notebook_id:
+        raise ValueError('Explicit sender mapping and Boolean email control required')
+    base = daily_profile(tested, environment=environment, notebook_id=notebook_id,
+        cleanup_notebook_id=cleanup_notebook_id, carousel_folder_path=carousel_folder_path)
+    result = with_delivery(base, workspace_id=STORAGE[environment]['workspaceId'],
+        sender_notebook_id=sender_notebook_id, secret_activity=secret_activity,
+        send_parameter='SEND_GALLERY_EMAIL')
+    result['properties']['parameters']['SEND_GALLERY_EMAIL']['defaultValue'] = email_enabled
+    result['properties']['description'] = ('Daily gallery publication, protected cleanup, and optional '
+        'recipient-JSON email with batch-specific SharePoint links and HTML attachment. No TV mutation.')
+    validate_daily_email_profile(result, environment=environment, notebook_id=notebook_id,
+        cleanup_notebook_id=cleanup_notebook_id, sender_notebook_id=sender_notebook_id,
+        secret_activity=secret_activity)
+    return result
+
+
+def validate_daily_email_profile(pipeline, *, environment, notebook_id,
+                               cleanup_notebook_id, sender_notebook_id, secret_activity):
+    from gallery_delivery_pipeline import with_delivery
+    base = copy.deepcopy(pipeline)
+    email = base['properties']['activities'].pop()
+    if email['name'] != 'Optional_Gallery_Email':
+        raise ValueError('Daily email must be the final activity')
+    validate_daily_profile(base, environment=environment, notebook_id=notebook_id,
+        cleanup_notebook_id=cleanup_notebook_id)
+    expected = with_delivery(base, workspace_id=STORAGE[environment]['workspaceId'],
+        sender_notebook_id=sender_notebook_id, secret_activity=secret_activity,
+        send_parameter='SEND_GALLERY_EMAIL')['properties']['activities'][-1]
+    if email != expected:
+        raise ValueError('Email sender, exact-batch dependency, credential mapping, or masking mismatch')
+    control = pipeline['properties']['parameters']['SEND_GALLERY_EMAIL']
+    if control['type'] != 'Bool' or type(control['defaultValue']) is not bool:
+        raise ValueError('Daily email control must be Boolean')
+    return True
