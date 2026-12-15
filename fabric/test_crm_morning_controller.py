@@ -4,6 +4,7 @@ import unittest
 from datetime import datetime, timezone
 
 from crm_morning_controller import Controller, ControllerError, readiness, verify_batch, local_start
+from build_crm_morning_controller import manual_pipeline
 
 DAY = '2026-12-14'
 REQUEST = '11111111-1111-4111-8111-111111111111'
@@ -175,6 +176,16 @@ class ControllerTests(unittest.TestCase):
     def test_chicago_date_and_summer_time(self):
         self.assertEqual(local_start(dict(startTimeUtc='2026-12-15T02:00:00Z')).date().isoformat(),DAY)
         self.assertEqual(local_start(dict(startTimeUtc='2026-07-14T12:00:00Z')).hour,7)
+
+    def test_one_click_launcher_defaults_to_preview_and_no_retry(self):
+        result=manual_pipeline('6b0aa155-8df2-4c63-b7f5-4480e7126d9b',REQUEST)['properties']
+        self.assertIs(result['parameters']['EXECUTE']['defaultValue'],False)
+        self.assertEqual(result['concurrency'],1)
+        self.assertEqual(result['activities'][0]['policy']['retry'],0)
+        self.assertEqual(result['activities'][0]['typeProperties']['parameters']['RUN_MODE']['value'],'manual')
+
+    def test_launcher_rejects_unmapped_workspace(self):
+        with self.assertRaises(ValueError):manual_pipeline('unknown',REQUEST)
 
 
 if __name__=='__main__':unittest.main()

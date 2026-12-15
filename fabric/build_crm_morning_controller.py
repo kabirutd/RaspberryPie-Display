@@ -145,6 +145,29 @@ def notebook():
             cell(bundle), cell(RUNTIME)])
 
 
+def manual_pipeline(workspace_id, notebook_id):
+    """One manual Run dialog; safe preview by default, no schedule is created."""
+    from uuid import UUID
+    if workspace_id not in ('6b0aa155-8df2-4c63-b7f5-4480e7126d9b',
+                            '1c4fa557-f851-45a5-9cb1-9265902af95a'):
+        raise ValueError('Explicit approved workspace mapping required')
+    notebook_id = str(UUID(notebook_id))
+    def expression(name):
+        return dict(type='Expression', value='@pipeline().parameters.' + name)
+    return dict(properties=dict(concurrency=1, parameters=dict(
+        EXECUTE=dict(type='Bool', defaultValue=False),
+        REQUEST_ID=dict(type='String', defaultValue=''),
+        MAX_WAIT_SECONDS=dict(type='Int', defaultValue=600)), activities=[dict(
+            name='Run_Manual_Readiness_Controller', type='TridentNotebook', dependsOn=[],
+            policy=dict(timeout='08:00:00', retry=0, retryIntervalInSeconds=30,
+                        secureInput=False, secureOutput=False),
+            typeProperties=dict(workspaceId=workspace_id, notebookId=notebook_id, parameters=dict(
+                RUN_MODE=dict(type='string', value='manual'),
+                EXECUTE=dict(type='bool', value=expression('EXECUTE')),
+                REQUEST_ID=dict(type='string', value=expression('REQUEST_ID')),
+                MAX_WAIT_SECONDS=dict(type='int', value=expression('MAX_WAIT_SECONDS')))))]))
+
+
 if __name__ == '__main__':
     (HERE / 'NB_CRM_Morning_Readiness.template.ipynb').write_text(
         json.dumps(notebook(), indent=2) + '\n', encoding='utf-8')
