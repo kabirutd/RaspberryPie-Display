@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CRM morning controller: one-run manual instructions</title>
+  <link rel="stylesheet" href="docs.css">
+</head>
+<body>
+<header>
+  <div class="eyebrow">Manual controller release · December 14, 2026</div>
+  <h1>One manual run for CRM, TV, and Gallery</h1>
+  <p>Preview readiness, then deliberately run the complete chain with the same source checks and exact TV batch handoff.</p>
+  <nav aria-label="Manual controller instructions">
+    <a href="#status">Release status</a>
+    <a href="#preview">Preview</a>
+    <a href="#execute">Run the chain</a>
+    <a href="#parameters">Parameters</a>
+    <a href="#recovery">Failure recovery</a>
+    <a href="morning-manual-runbook.html">Current production recovery</a>
+  </nav>
+</header>
+<main>
+  <article id="status">
+    <h2>Promoted and verified in production</h2>
+    <div class="note attention">The final dev run passed, and the frozen controller and manual launcher are now published and verified in production. Isolated production acceptance passed. Dev remains unscheduled. Production keeps its 7:15 AM Central controller schedule; the competing standalone Gallery timer is disabled.</div>
+    <p>The actual dev notebook passed 41 controller tests in Fabric and matched the pinned source commit and launcher mapping. The manifest repair passed 10 additional tests in Fabric. A real preview returned Ready with Dynamics/CRM source advisories, without claiming those sources passed.</p>
+    <p id="execution-test-status">Both full dev acceptance runs passed, including the final validation-only option. TV generated six valid PNGs and Gallery received each run’s exact batch. Both model refreshes and Warehouse date checks passed; each PNG passed direct size, hash, format, dimension, and nonblank-content checks. The normal dev last-good pointer stayed unchanged. Production read-back matches the tested dev code cells and explicit production mappings; production acceptance also passed, including exact-batch Gallery publication and no-send email validation.</p>
+    <p>The controller uses Python 3.12 for API orchestration instead of holding an unnecessary Spark session while it waits. It does not change the existing semantic-model definitions, DW_Gold schema, stored procedures, or SQL project.</p>
+  </article>
+
+
+  <article id="dev-repair-status">
+    <h2>What the real dev tests found</h2>
+    <table><thead><tr><th>Finding</th><th>Verified result</th></tr></thead><tbody>
+      <tr><td>Gold timer conflict</td><td>The standalone dev Gold timer was backed up, disabled, and verified off.</td></tr>
+      <tr><td>Silver was skipped</td><td>The inactive refresh activity was restored. Its first real run uncovered a frozen manifest with 31 entries for 33 active children.</td></tr>
+      <tr><td>Missing manifest entries</td><td>Added the two existing dev metadata children after verifying a private full-source backup. Actual Python checks confirm the original 31 entries, runtime, parameters, and tst environment are preserved, with all 33 notebook IDs mapped to dev.</td></tr>
+      <tr><td>Dynamics source authentication</td><td>The repaired notebook reached all selected views, but source reads failed with MLV_ACCESS_DENIED / HTTP 403. Direct shortcut reads returned AADSTS50057, account disabled. The existing connection reports WorkspaceIdentity authentication; the specific disabled principal has not been established. No credentials or access grants were changed.</td></tr>
+      <tr><td>Dev SAP Gold</td><td>The source validation reached Gold loaders and failed the existing OTD dimension-key check. No procedure or data-contract flag was changed to bypass it. Production SAP completed with Publish_Batch successful.</td></tr>
+      <tr><td>TV policy</td><td>At my request, Dynamics is optional for TV/Gallery. Failed dev CRM sources are recorded and CRM Gold is skipped. The reports use existing production models, so TV verifies their actual production SAP publication read-only; dev CRM eligibility is checked separately.</td></tr>
+    </tbody></table>
+    <p id="live-repair-result">The optional-Dynamics preview returned Ready and planned TV → Gallery. Both real dev executions completed successfully. Earlier source failures remain failures in the audit; optional routing does not repair them or make their data current. No SAP job was canceled. Private backups, hashes, source evidence, and exact run IDs stay in the release record.</p>
+  </article>
+  <article id="items">
+    <h2>The items I use</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Fabric item</th><th>Purpose</th><th>Schedule</th></tr></thead>
+      <tbody>
+        <tr><td><a href="https://app.fabric.microsoft.com/groups/1c4fa557-f851-45a5-9cb1-9265902af95a/pipelines/5c7c5ae5-1c29-4758-94ba-411e7c6f5dd1?experience=power-bi">PL_CRM_Morning_Readiness_Manual — production</a></td><td>The production one-run launcher. EXECUTE=false previews; EXECUTE=true runs the approved sequence. VALIDATION_ONLY=true isolates acceptance; false uses normal live delivery.</td><td>Unscheduled. The existing readiness notebook owns the daily 7:15 AM Central schedule.</td></tr>
+        <tr><td><a href="https://app.fabric.microsoft.com/groups/6b0aa155-8df2-4c63-b7f5-4480e7126d9b/pipelines/c414af79-97a0-4c1a-ba16-1c14e2cdef8d?experience=power-bi">PL_CRM_Morning_Readiness_Manual</a></td><td>The recommended manual Run dialog. It calls the controller once with manual mode and per-run parameters. It previews by default.</td><td>Unscheduled. I do not add a daily timer to the launcher.</td></tr>
+        <tr><td><a href="https://app.fabric.microsoft.com/groups/6b0aa155-8df2-4c63-b7f5-4480e7126d9b/synapsenotebooks/3fd2350a-fda7-459d-890f-69dd48fd1d30?experience=power-bi">NB_CRM_Morning_Readiness</a></td><td>The shared orchestration code. It checks readiness, launches the existing Gold/TV/Gallery pipelines, validates the TV batch, and records the run.</td><td>The new dev copy has no schedule. Production keeps its separate 7:15 AM Central notebook schedule.</td></tr>
+      </tbody>
+    </table></div>
+    <p>The launcher is not another copy of the ETL. It provides one place to press Run, without editing the saved controller parameter cell or manually starting three business pipelines.</p>
+  </article>
+
+  <article id="preview">
+    <h2>1. I preview readiness first</h2>
+    <ol>
+      <li>I open <strong>Data Platform - Prod → PL_CRM_Morning_Readiness_Manual</strong> for production operations, or the same named launcher in Dev &amp; Test for isolated development testing.</li>
+      <li>I choose <strong>Run</strong> and leave <code>EXECUTE=false</code>.</li>
+      <li>For an immediate diagnostic, I use <code>MAX_WAIT_SECONDS=0</code>. I leave <code>REQUEST_ID</code> empty for a new request.</li>
+      <li>I start the launcher and open <strong>View run history → Run_Manual_Readiness_Controller</strong>.</li>
+      <li>I read the notebook result's <code>status</code>, <code>readiness</code>, and <code>blockers</code>.</li>
+    </ol>
+    <pre><code>{
+  "status": "Blocked",
+  "execute": false,
+  "readiness": {
+    "ready": false,
+    "blockers": [
+      "sap: no eligible same-day run",
+      "silver: no eligible same-day run"
+    ]
+  }
+}</code></pre>
+    <p>The example is an excerpt of the real dev preview; its full result also identified the enabled Gold timer.</p>
+    <div class="note"><strong>A green preview pipeline does not mean that the chain ran.</strong> It means the controller returned its readiness report successfully. <code>Blocked</code> is not permission to continue. <code>Ready</code> means the data/API preflight passed, not that new Gold publication, PNGs, or Gallery delivery have been verified.</div>
+    <p>Preview runs the controller's reads and uses notebook compute. It does not submit Gold, TV, or Gallery, refresh report models, or acquire the run marker. It is not a reservation; an actual execution rechecks before starting.</p>
+  </article>
+
+  <article id="execute">
+    <h2>2. I deliberately run the complete chain</h2>
+    <p>I wait for the current acceptance or publisher to finish before starting another run. For a production rehearsal I set VALIDATION_ONLY=true; for an accepted normal production run I leave it false so the existing Pi delivery, Gallery cleanup, and email settings apply.</p>
+    <ol>
+      <li>I resolve every preview blocker and confirm that no controller or child job is already working.</li>
+      <li>I confirm that Gold, TV, and Gallery standalone child timers are disabled for controller ownership. SAP/Silver upstream schedules stay independent. The controller reports conflicts; it does not disable schedules itself.</li>
+      <li>I choose <strong>Run</strong> on the manual launcher, set <code>EXECUTE=true</code>, and leave <code>REQUEST_ID</code> empty for an intentional new full run.</li>
+      <li>I keep <code>DYNAMICS_REQUIRED=false</code> for the approved Warehouse-first TV policy. I normally keep <code>MAX_WAIT_SECONDS=600</code>. Missing or active upstream work can be polled within that bound; a failed required result is not silently replaced by an older success.</li>
+      <li>I start the run once and record the controller request ID printed in the notebook log.</li>
+      <li>I follow the accepted child run IDs in Fabric Monitor. I do not separately start those same pipelines while the controller is waiting.</li>
+      <li>I require the controller's final <code>status=Completed</code>, the recorded batch ID, and successful required child results before treating the chain as complete. CRM Gold may be explicitly recorded as Skipped under the approved optional policy.</li>
+    </ol>
+    <p>The chain is <strong>verified SAP publication → CRM Gold when its sources are ready → TV model refresh/export → verified exact batch → Gallery</strong>. The existing Gallery pipeline handles publication, protected cleanup, and its optional email. The controller does not add a separate email schedule.</p>
+    <p>Explicit manual execution can run after the morning window, but it still requires the current Chicago business date, fresh Warehouse/model evidence and no warning batch. Silver becomes mandatory only when I explicitly set DYNAMICS_REQUIRED=true. It is not a manual freshness bypass.</p>
+  </article>
+
+  <article id="parameters">
+    <h2>Parameters I set</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Parameter</th><th>Where</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>EXECUTE</code> · Bool</td><td>Launcher and notebook</td><td>False previews manual mode. True explicitly enables a manual attempt. Launcher default is false.</td></tr>
+        <tr><td><code>DYNAMICS_REQUIRED</code> · Bool</td><td>Launcher and notebook</td><td>False by default: blocked CRM sources become advisories, CRM Gold is skipped, and OTD uses its latest available publication. True requires CRM source readiness before the chain can continue. This flag never disables Warehouse freshness, either model refresh, or exact-batch validation.</td></tr>
+        <tr><td><code>VALIDATION_ONLY</code> · Bool</td><td>Launcher and notebook</td><td>False for normal production operation. True is a manual/plan-only acceptance mode: separate image and SharePoint destinations, Pi deployment off, and Gallery cleanup, deletion, and email off. Scheduled use of true is rejected. Dev stays isolated regardless of this flag.</td></tr>
+        <tr><td><code>REQUEST_ID</code> · String</td><td>Launcher and notebook</td><td>Empty generates a UUID. I retain it for audit. Reusing an already completed request on the same Central date, with valid preflight, returns <code>AlreadyCompleted</code> without resubmitting children. An incomplete request is not an automatic-resume command.</td></tr>
+        <tr><td><code>MAX_WAIT_SECONDS</code> · Int</td><td>Launcher and notebook</td><td>Manual readiness wait, from 0 to 3,600 seconds. Default 600. Zero is a quick diagnostic. It does not extend child watch limits or make failed source evidence valid.</td></tr>
+        <tr><td><code>RUN_MODE</code> · String</td><td>Notebook; the launcher fixes it to manual</td><td><code>manual</code>, <code>plan</code>, or <code>scheduled</code>. Plan is always read-only. Scheduled mode retains the scheduled invocation and morning-window guards.</td></tr>
+      </tbody>
+    </table></div>
+    <p>For a direct interactive dev notebook test, I set its parameter cell to <code>RUN_MODE="manual"</code> with <code>EXECUTE=False</code> for preview or <code>True</code> for an explicit execution. I run all controller cells, not just the final cell with stale session variables.</p>
+    <p><strong>I prefer the launcher.</strong> Its Run parameters apply to that invocation without changing the notebook's saved defaults. If I edit a parameter cell directly, I restore <code>RUN_MODE="scheduled"</code>, <code>EXECUTE=False</code>, <code>DYNAMICS_REQUIRED=False</code>, and an empty request ID before leaving it.</p>
+    <div class="note attention"><code>EXECUTE=False</code> is the manual/interactive preview control, not a scheduler pause. A valid noninteractive scheduled invocation still performs its normal scheduled chain. To inspect without execution I use plan mode or the preview launcher; I do not submit a scheduled-mode background job as a rehearsal.</div>
+    <p>Interactive execution with the saved scheduled default is forced to preview, even if a scheduled controller is active. It cannot borrow that other job's scheduled status to launch the chain.</p>
+  </article>
+
+  <article id="checks">
+    <h2>Mandatory checks and optional CRM work</h2>
+    <ul>
+      <li><strong>SAP publication:</strong> the latest eligible same-day run for the models’ actual SAP source must complete, with Publish_Batch successful. Central dates include daylight saving time.</li>
+      <li><strong>Warehouse:</strong> the TV export refreshes the existing models, then requires today’s Warehouse inventory snapshot before rendering and again before publishing. Missing, old, future, or malformed required evidence blocks this controller path. No manual freshness override or stale fallback is enabled here.</li>
+      <li><strong>Dynamics/CRM:</strong> with DYNAMICS_REQUIRED=false, blocked Silver or dev CRM SAP evidence becomes an advisory. CRM Gold is skipped and the receipt records otdDataStatus=LatestAvailable. Monthly OTD figures can still change; this is not a claim that OTD refreshed today.</li>
+      <li><strong>When CRM is ready:</strong> the controller runs the exact mapped Gold pipeline and requires Verify_CRM_Publication. If that submitted job fails or its outcome is uncertain, the chain stops for review; optional readiness does not hide an attempted child-job failure.</li>
+      <li><strong>Strict CRM option:</strong> DYNAMICS_REQUIRED=true makes CRM sources mandatory. Manual mode accepts the exact latest successful same-day Silver refresh. Scheduled mode also requires the scheduled 6 AM Silver evidence.</li>
+      <li><strong>Batch:</strong> the exact TV run, environment, manifest, success marker, completed model refreshes, and both required freshness phases must agree. Complete image generation remains mandatory.</li>
+      <li><strong>Gallery:</strong> BATCH_ID is explicit, RESOLVE_LATEST_BATCH=false, and ALLOW_WARNING_BATCH=false. The controller never selects an older folder by modification time.</li>
+    </ul>
+    <p>A Ready preview may contain CRM advisories. I read them rather than treating a green pipeline as proof that every source was refreshed. Preview itself does not generate or publish images.</p>
+  </article>
+
+  <article id="environments">
+    <h2>Dev and production are explicitly mapped</h2>
+    <p>The actual notebook workspace selects an approved profile. The launcher cannot supply arbitrary pipeline/workspace IDs. Dev mutations target dev Gold, TV, Gallery, and the dev lakehouse; production mappings remain separate.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Area</th><th>Verified dev behavior</th><th>Production release behavior</th></tr></thead>
+      <tbody>
+        <tr><td>Readiness</td><td>Checks the real production SAP publication used by the shared report models, read-only. Dev SAP and Silver remain separate CRM checks; production evidence cannot make dev CRM eligible. No success fixture is injected.</td><td>Checks real production SAP and Silver jobs, with the approved optional-Dynamics policy.</td></tr>
+        <tr><td>Gold</td><td>The mapped pipeline references dev DW_Gold. Its existing SQL/procedure definitions are unchanged.</td><td>The existing production Gold pipeline and its publication check remain the targets.</td></tr>
+        <tr><td>TV images</td><td>Writes under <code>Files/TV-Display/validation/crm-controller/&lt;request-id&gt;</code>, using the test export environment. piSignage deployment is disabled for this validation path.</td><td>Uses the normal production output and approved existing TV deployment behavior.</td></tr>
+        <tr><td>Gallery</td><td>Reads that dev export root and exact batch. Uses <code>Shared Documents/CRMControllerDevValidation</code> as an isolated target; cleanup, deletion, and email are explicitly off. The production cleanup policy and shared assets remain outside this validation path.</td><td>Uses the approved production Gallery target and its existing email/cleanup controls.</td></tr>
+        <tr><td>Report models</td><td>Dev TV reports intentionally reuse the existing production OTD/Warehouse models. Dev acceptance refreshes their data under the existing approval and consumes production capacity; isolated image files do not isolate model refresh.</td><td>Refreshes the existing models as the current TV pipeline already does.</td></tr>
+      </tbody>
+    </table></div>
+    <p>No model definition or DW_Gold SQL project change is required. Normal Gold execution writes data through its existing pipeline; that is distinct from modifying a SQL project. Isolated production acceptance ran the existing CRM Gold pipeline and verified its publication without changing its definition.</p>
+  </article>
+
+  <article id="receipts">
+    <h2>Where I find results</h2>
+    <p>The controller prints its request ID and returns a JSON result. Once execution claims the exclusive marker, receipts are kept privately in the environment's LH_TV_Display:</p>
+    <pre><code>Files/TV-Display/controller-dev/runs/&lt;request-uuid&gt;.json
+Files/TV-Display/controller-prod/runs/&lt;request-uuid&gt;.json</code></pre>
+    <p>The production controller uses the mapped production location. It is separate from dev receipts.</p>
+    <p>Dev and validation-only production PNGs are under <code>Files/TV-Display/validation/crm-controller/&lt;request-uuid&gt;/runs/&lt;batch-id&gt;/images/</code>. Normal daily production PNGs remain under <code>Files/TV-Display/runs/&lt;batch-id&gt;/images/</code>. The request UUID and batch ID are different. Batch folder timestamps are UTC; the required Warehouse business date is America/Chicago, so a UTC folder dated December 15 can correctly contain a December 14 Central snapshot.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Identifier</th><th>What I use it for</th></tr></thead>
+      <tbody>
+        <tr><td>Launcher pipeline run ID</td><td>Find the manual entry-point execution in Fabric Monitor.</td></tr>
+        <tr><td>Controller <code>requestId</code></td><td>Find its private orchestration receipt. This UUID is not the TV image batch ID.</td></tr>
+        <tr><td>Each child <code>jobId</code></td><td>Find the exact accepted Gold, TV, or Gallery run. The controller checks returned job identities before accepting completion.</td></tr>
+        <tr><td>Verified <code>batchId</code></td><td>Identify the image manifest passed to Gallery. It must come from the exact TV run, not from another recent folder.</td></tr>
+      </tbody>
+    </table></div>
+    <p>Receipts record upstream evidence and workspace mappings, CRM advisories, skipped or attempted/accepted stages, OTD data status, the batch, image count, status, and error type. They contain no API tokens or passwords. A preview does not write a run receipt; a failure before execution claims ownership may also leave only notebook logs.</p>
+    <p><code>Completed</code> means every required stage and its evidence passed. CRM Gold can be recorded as Skipped with OTD marked LatestAvailable. It does not independently prove that an offline Pi downloaded the images or that an email reached the inbox. I check those delivery outcomes separately.</p>
+  </article>
+
+  <article id="overlap">
+    <h2>How overlapping runs are blocked</h2>
+    <p>The launcher has concurrency one and no automatic activity retry. The controller also checks active child jobs and controller invocations, requires controller-owned child timers to be off, and uses one shared conditional-create marker per environment.</p>
+    <pre><code>Files/TV-Display/controller-dev/locks/morning.lock
+Files/TV-Display/controller-dev/locks/last-owner.json</code></pre>
+    <p>The marker is created with an exclusive OneLake condition and released with its ETag after successful completion. There is no automatic expiry or takeover. The last-owner JSON is a diagnostic record; by itself it does not mean the marker is still held.</p>
+    <p>This coordination covers controllers using the new code. It is not a distributed lock over unrelated pipelines started directly by another user or timer. I still avoid competing manual launches. Preview does not claim the marker, and actual execution rechecks its preflight after acquiring it.</p>
+  </article>
+
+  <article id="recovery">
+    <h2>If the run fails</h2>
+    <ol>
+      <li>I keep the request ID and all accepted child job IDs. I inspect Fabric Monitor before trying again.</li>
+      <li>If a launch response was lost, I do not assume no pipeline was accepted. Submission requests have no automatic retry.</li>
+      <li>After any attempted submission fails or has an uncertain result, the receipt is marked <code>NeedsReconciliation</code> and the run marker is retained. A new click must not silently take over.</li>
+      <li>I verify that the previous controller/session and accepted child jobs are no longer active. Stopping the notebook is not proof that an API-submitted child stopped.</li>
+      <li>The workflow owner reconciles the receipt, actual job outcomes, and marker ownership before any controlled marker release. I do not delete receipts, unconditionally clear locks, or wait for an imaginary lock expiry.</li>
+      <li>Once the cause is resolved, an intentional new request can run the whole chain again. Reusing an incomplete request ID does not resume it or skip failed stages.</li>
+    </ol>
+    <p>This release adds a whole-chain manual start, not automatic partial-stage resume. If only Gallery/email needs repair, the existing <a href="morning-manual-runbook.html#recovery">individual-stage recovery guide</a> remains available after the request and any held marker have been reconciled.</p>
+    <p>Manual mode permits a new explicit same-day run after earlier completed/failed jobs, provided no conflicting work is active and ownership has been reconciled. Scheduled mode retains its conservative same-day-job guard and original morning windows.</p>
+  </article>
+
+  <article id="release">
+    <h2>Release checks and future changes</h2>
+    <ol>
+      <li>Verify the real SAP publication used by the report models and today’s Warehouse report snapshot. Exercise both optional CRM routing and the strict CRM guard. Do not relabel failed dev sources as successful.</li>
+      <li>Review controller ownership and pause conflicting standalone child timers for the acceptance window. Keep the dev controller and manual launcher unscheduled.</li>
+      <li>Record the separate dev CRM authentication and dimension-key blockers. CRM Gold is skipped in optional-mode acceptance while those sources are blocked. Preserve its publication checks and stored-procedure contracts.</li>
+      <li>Prepare/review the isolated dev Gallery destination and verify cleanup, deletion, and email are off for validation. Perform the real manual full-chain run, with every configured PNG and freshness check verified.</li>
+      <li>Test failure/overlap behavior, preserve last-good outputs, then freeze the actual dev definitions and configuration hashes. Any subsequent functional change needs another appropriate test.</li>
+      <li>Back up production and promote those exact tested cells with explicit production mappings. Reconcile standalone Gold/TV/Gallery timers with the approved 7:15 AM readiness entry point rather than create competing schedules.</li>
+      <li>Read back production, verify its identity/connection dependencies, and perform isolated production acceptance before declaring release complete.</li>
+    </ol>
+    <p>The source-authentication investigation remains separate from TV release. The failing Dataverse shortcuts use their configured WorkspaceIdentity connection. The disabled principal still needs identification; generic lakehouse permissions alone do not repair that credential failure. <a href="https://learn.microsoft.com/en-us/fabric/onelake/create-dataverse-shortcut">Microsoft’s shortcut authorization model</a>. No password, identity, or permission change is part of this TV policy update.</p>
+    <p>The dev SAP and CRM Gold descriptions were saved to refresh the existing authentication context. Their activities, parameters, variables, SQL text, and warehouse definitions were verified unchanged by that repair. This follows <a href="https://github.com/MicrosoftDocs/fabric-docs/blob/main/docs/data-factory/pipeline-troubleshoot-guide.md">Microsoft’s pipeline authentication troubleshooting guidance</a>. It does not establish a service-principal execution identity.</p><p>Current account permissions and connection owners do not become non-personal just because code is promoted. No new identity grant or credential binding is part of this release.</p>
+  </article>
+
+  <article id="operating-checklist">
+    <h2>My quick operating checklist</h2>
+    <ul class="checks">
+      <li><label><input type="checkbox"> I am using the intended workspace and the released version, not confusing dev validation with production delivery.</label></li>
+      <li><label><input type="checkbox"> Preview passed real source checks and showed no active-job or child-timer conflict.</label></li>
+      <li><label><input type="checkbox"> I intentionally selected EXECUTE=true once for this new run.</label></li>
+      <li><label><input type="checkbox"> I recorded the controller request ID and accepted child run IDs.</label></li>
+      <li><label><input type="checkbox"> Both model refreshes and freshness phases passed, with no override or stale fallback.</label></li>
+      <li><label><input type="checkbox"> Gallery received the exact TV batch ID and completed with the approved email/cleanup settings.</label></li>
+      <li><label><input type="checkbox"> I inspected any uncertain result before another submission.</label></li>
+    </ul>
+    <p class="small">Checkboxes are a reading/print aid only and reset on reload. They do not run Fabric or save an operational receipt.</p>
+  </article>
+</main>
+<footer>Release instructions · America/Chicago · Private receipts retain the detailed validation evidence.</footer>
+</body>
+</html>

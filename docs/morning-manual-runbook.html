@@ -21,22 +21,8 @@
     <a href="gallery-daily-email.html">Email and recipients</a>
   </nav>
 </header>
-<main>
-  <article id="choose">
-    <h2>The controller is scheduled-only</h2>
-    <p>The daily <a href="https://app.fabric.microsoft.com/groups/1c4fa557-f851-45a5-9cb1-9265902af95a/synapsenotebooks/8b77393f-a7fc-4d21-8ba4-8e2e4bd45dc3?experience=power-bi">NB_CRM_Morning_Readiness</a> starts checking readiness at <strong>7:15 AM Central</strong>. It launches CRM Gold, TV, and Gallery in order after their checks pass. Their finish times vary.</p>
-    <div class="note attention"><strong>Run All is not a manual start button for this chain.</strong> The current controller has one code cell and no parameter cell or manual-run flag. When no scheduled controller job is active, an interactive execution returns <code>Interactive check only. No pipeline launches.</code> A green interactive notebook result does not mean that SAP, CRM, TV, or Gallery passed. The normal launch path requires exactly one scheduled controller job. I do not run an interactive copy while a scheduled controller is active: the current guard checks the active job list, so an overlapping interactive copy is not a safe read-only check.</div>
-    <p>For a manual recovery, I use the individual production pipelines below, keep the readiness checks, and carry the exact successful TV batch into Gallery. I do not edit the controller code to make a manual job look scheduled.</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>What I need</th><th>Where I start</th></tr></thead>
-      <tbody>
-        <tr><td>The normal daily sequence</td><td>The scheduled readiness controller. I monitor its actual scheduled job rather than click Run All.</td></tr>
-        <tr><td>A manual run after upstream data is ready</td><td><a href="#upstream">Verify SAP and Silver</a>, then run CRM Gold → TV → Gallery, waiting for each stage.</td></tr>
-        <tr><td>Only Gallery or email needs recovery</td><td><a href="#gallery">Reuse the exact verified TV batch</a>. I do not regenerate reports or rerun Gold solely because email failed.</td></tr>
-        <tr><td>A rehearsal without publishing or emailing stakeholders</td><td><a href="#validation">Use the unscheduled dev validation workflow</a> with approved isolated destinations and sending off.</td></tr>
-      </tbody>
-    </table></div>
-  </article>
+<main><article id="controller-release"><h2>Current morning workflow — December 14 release</h2><p>The <strong>7:15 AM Central readiness controller</strong> owns the sequence: verified SAP publication → CRM Gold when Dynamics sources are ready → refreshed Warehouse/OTD models and six TV images → Gallery with the exact verified TV batch → protected cleanup and configured email. Finish times depend on readiness and successful stages.</p><p>Warehouse must show today's inventory snapshot in America/Chicago before and after rendering. If Dynamics is blocked, CRM Gold is skipped and OTD is recorded as <code>LatestAvailable</code>; this does not weaken Warehouse freshness. A Gold run that was actually started must still pass its publication check.</p><p>The independent Gold, TV, and Gallery timers are off to prevent competing launches. Normal production Pi delivery, Gallery cleanup, and recipient-JSON email remain enabled. Dev stays unscheduled. <a href="crm-manual-controller.html">Detailed one-run manual instructions and release evidence</a> · <a href="morning-manual-runbook.html">Individual-stage recovery</a>.</p><p>Production was promoted from the tested dev artifacts. Isolated production acceptance passed: CRM publication, both model refreshes, both Warehouse freshness phases, all six PNGs, six SharePoint copies, both HTML uploads, and no-send email validation. Normal last-good output stayed unchanged; the active controller marker was released. Older dated schedule sections below are historical and are superseded by this operating sequence.</p></article>
+  <article id="choose"><h2>One place to run the whole chain</h2><p>I open <a href="https://app.fabric.microsoft.com/groups/1c4fa557-f851-45a5-9cb1-9265902af95a/pipelines/5c7c5ae5-1c29-4758-94ba-411e7c6f5dd1?experience=power-bi">PL_CRM_Morning_Readiness_Manual in production</a>. I choose Run with <code>EXECUTE=false</code> first, read the readiness result, then deliberately run with <code>EXECUTE=true</code> once the checks pass. I leave REQUEST_ID blank for a new run.</p><p>I keep <code>DYNAMICS_REQUIRED=false</code> for the approved Warehouse-first policy. <code>VALIDATION_ONLY=false</code> uses normal production delivery; true uses isolated image/SharePoint paths and turns Pi, email, cleanup, and deletion off. The manual launcher has no schedule; the existing notebook keeps its 7:15 AM Central daily timer.</p><p><a href="crm-manual-controller.html">Detailed parameters, click-by-click instructions, preview meanings, and receipts</a>. I do not edit the saved notebook parameter cell or run another publisher while this chain is active. For a partial failure, the individual-stage recovery steps below remain available after ownership is reconciled.</p></article>
 
   <article id="before">
     <h2>Before I click Run</h2>
@@ -52,22 +38,22 @@
   </article>
 
   <article id="upstream">
-    <h2>1. I verify SAP and Dynamics Silver</h2>
+    <h2>1. I verify required SAP and conditional Dynamics readiness</h2>
     <p>These are the checks used by the current controller. A top-level success badge alone is not enough.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Item</th><th>What I check in run history and activity results</th></tr></thead>
       <tbody>
         <tr><td><a href="https://app.fabric.microsoft.com/groups/1c4fa557-f851-45a5-9cb1-9265902af95a/pipelines/104dbb97-c36d-4a92-ad5d-6d86f30eb582?experience=power-bi">PL_SAP_ECC_Gold</a><br>Normal start: 4:45 AM Central</td><td>No active SAP run. The latest eligible same-day run starting at or after 4:45 AM is completed, and <code>Publish_Batch</code> succeeded. I do not select an older successful run to hide a newer eligible failure.</td></tr>
-        <tr><td><a href="https://app.fabric.microsoft.com/groups/1c4fa557-f851-45a5-9cb1-9265902af95a/pipelines/f234bd97-91ff-48cb-a359-3e5c5b856e87?experience=power-bi">PL_Refresh_Dynamics_MaterializedViews</a><br>Normal start: 6 AM Central</td><td>No active Silver run. The latest eligible same-day run starting at or after 6 AM is completed, and <code>Call Notebook RefreshMaterializedViews</code> succeeded. The scheduled Silver run in the 6 AM Central hour must also satisfy those checks if it is a different run.</td></tr>
+        <tr><td><a href="https://app.fabric.microsoft.com/groups/1c4fa557-f851-45a5-9cb1-9265902af95a/pipelines/f234bd97-91ff-48cb-a359-3e5c5b856e87?experience=power-bi">PL_Refresh_Dynamics_MaterializedViews</a><br>Normal start: 6 AM Central</td><td>No active Silver run. The latest eligible same-day run starting at or after 6 AM is completed, and <code>Call Notebook RefreshMaterializedViews</code> succeeded. Scheduled mode also checks its scheduled 6 AM evidence; deliberate manual mode accepts the exact latest eligible same-day manual run. Under the optional policy, blocked Silver makes CRM Gold ineligible and records an advisory, while TV can continue with fresh Warehouse data.</td></tr>
         <tr><td><a href="https://app.fabric.microsoft.com/groups/1c4fa557-f851-45a5-9cb1-9265902af95a/pipelines/99cc3d65-8402-479d-9f39-a4e598b6b9d4?experience=power-bi">PL_Master_Gold</a><br>7 AM, 10 AM, and 1 PM Central</td><td>The master also calls Silver. I inspect Silver directly. An unrelated master branch neither proves Silver readiness nor prevents a verified Silver run from being used.</td></tr>
       </tbody>
     </table></div>
     <p>If an upstream pipeline failed, I open its failed activity, resolve the cause, and use that pipeline's normal approved recovery procedure. Rerunning the whole shared master is not my first choice for an isolated Dynamics issue because it can launch unrelated branches.</p>
-    <div class="note attention">A successful manual Silver run does not automatically replace the required scheduled 6 AM run. I check <code>invokeType</code> and the Central start hour; I do not assume that clicking Rerun retains a scheduled invocation. If the scheduled evidence is missing or failed, the current controller policy is not satisfied. There is no built-in ignore flag; I need an approved recovery decision rather than mark the source ready myself.</div>
+    <div class="note attention">Manual mode accepts the exact latest successful same-day Silver run after verifying its refresh activity. Scheduled mode retains the scheduled 6 AM check. With DYNAMICS_REQUIRED=false, unavailable CRM sources are recorded and Gold is skipped; SAP publication and Warehouse freshness remain mandatory. Optional means CRM can be skipped, not that a failed refresh is relabeled successful.</div>
   </article>
 
   <article id="gold">
-    <h2>2. I run CRM Gold and verify publication</h2>
+    <h2>2. If CRM sources are ready, I run Gold and verify publication</h2><p>For the one-run launcher this decision is automatic. When optional Dynamics readiness is blocked, I leave CRM Gold skipped and retain the recorded latest-available OTD status. I do not manually force Gold on unverified inputs.</p>
     <ol>
       <li>After the upstream checks pass and no conflicting job is active, I open <a href="https://app.fabric.microsoft.com/groups/1c4fa557-f851-45a5-9cb1-9265902af95a/pipelines/84e4f028-15fa-4d45-a1c0-e1f83454dd5c?experience=power-bi">PL_Dynamics_CRM_Gold</a>.</li>
       <li>I choose <strong>Run</strong>, retaining its approved production defaults. The current controller submits Gold without parameter overrides.</li>
@@ -157,17 +143,17 @@
       </tbody>
     </table></div>
     <p>A provider-accepted delivery skips an ordinary repeat of the same email. Changed recipients, attachment naming, or email wording can create a different delivery key and send another message for the same batch. A starting or uncertain outcome requires reconciliation. I do not delete checkpoints to force a send.</p>
-    <p><strong>The current controller is not a resume engine.</strong> Its guard rejects any existing or active same-day Gold, TV, or Gallery job, including a failed or completed job. Restarting the controller after a partial morning is not a supported way to resume at the failed stage. I use the controlled manual recovery above and preserve run history.</p>
+    <p><strong>The controller is not a partial-stage resume engine.</strong> Scheduled mode retains its conservative same-day-job guard. Manual mode permits an intentional new whole-chain run after earlier jobs finish and any retained marker is reconciled. A reused incomplete request ID does not resume failed stages. I use controlled individual-stage recovery when that is more appropriate.</p>
   </article>
 
   <article id="windows">
     <h2>Clock windows and schedules</h2>
     <ul>
       <li>Readiness starts at 7:15 AM Central. Missing or active upstream jobs are polled every 60 seconds until before 9 AM. A completed but failed required upstream run can stop the controller immediately.</li>
-      <li>Each new child launch must occur from 7:15 AM until before 10 AM on the same Central date. Each accepted child is polled every 30 seconds for up to two hours. That wait limit does not extend the new-launch window.</li>
+      <li>In scheduled mode each new child launch must occur from 7:15 AM until before 10 AM on the same Central date. Explicit manual mode can run later that day, while retaining the current Chicago business date and all required source checks. Each accepted child is polled every 30 seconds for up to two hours. That wait limit does not extend the new-launch window.</li>
       <li>SAP remains scheduled at 4:45 AM, Silver at 6 AM, and the shared master at 7 AM, 10 AM, and 1 PM, as described in the agreed morning sequence. The controller, rather than a fixed TV or Gallery finish time, supplies the dependency order.</li>
     </ul>
-    <div class="note attention"><strong>Schedule reconciliation is still separate.</strong> The read-only check for this guide found the standalone TV timer disabled and the independent Gallery timer enabled at 7:50 AM Central. A controller-only design should not have a competing Gallery launch. An independent run can race with the handoff or make the controller's same-day-job guard reject Gallery later, even if that independent run failed. This documentation change does not disable or alter any schedule.</div>
+    <div class="note">Production controller schedule: 7:15 AM Central, enabled. Standalone Gold, TV, and Gallery timers: disabled. SAP, Silver, and shared-master scheduling remain independent. The manual launcher is unscheduled. I do not re-enable competing child timers.</div>
     <p>I check which entry point owns the morning before starting a manual run. I do not enable every child timer as a substitute for dependencies.</p>
   </article>
 
@@ -175,7 +161,7 @@
     <h2>How I rehearse safely</h2>
     <p>I use the actual <strong>Dev &amp; Test</strong> gallery pipeline with its schedule off, an approved isolated output/SharePoint validation destination, <code>SEND_GALLERY_EMAIL=false</code>, and <code>CAROUSEL_DELETE_ENABLED=false</code>. I verify every configured image, batch provenance, and freshness evidence before any self-only send test.</p>
     <p>Dev reports can reuse production models. An isolated image folder does not make a model refresh isolated; I review that dependency before testing TV export. I keep production model definitions and DW_Gold unchanged.</p>
-    <p>The current production readiness controller has no dry-run or manual-launch parameter. Its interactive no-launch result is not a rehearsal of the complete chain. <a href="gallery-pipeline-runbook.html">Gallery validation and operating guide</a>.</p>
+    <p>I first use EXECUTE=false to preview. For actual isolated production acceptance I explicitly choose EXECUTE=true and VALIDATION_ONLY=true in the manual launcher. Model data refreshes still occur; this flag isolates delivery destinations, not model refresh capacity. <a href="gallery-pipeline-runbook.html">Gallery validation and operating guide</a>.</p>
   </article>
 
   <article id="checklist">
@@ -183,7 +169,7 @@
     <ul class="checks">
       <li><label><input type="checkbox"> No competing controller or child job is active.</label></li>
       <li><label><input type="checkbox"> Current Central date and required SAP/Silver run evidence are verified.</label></li>
-      <li><label><input type="checkbox"> The exact CRM Gold run completed with Verify_CRM_Publication.</label></li>
+      <li><label><input type="checkbox"> CRM Gold either completed with Verify_CRM_Publication or was explicitly skipped under the approved optional policy.</label></li>
       <li><label><input type="checkbox"> TV used mandatory freshness, no override, and no stale fallback.</label></li>
       <li><label><input type="checkbox"> Both production model refreshes and both freshness phases passed.</label></li>
       <li><label><input type="checkbox"> The TV pipeline run ID matches the selected batch manifest.</label></li>
@@ -195,11 +181,7 @@
     <p class="small">These checkboxes are a reading/print aid and reset on reload. They do not run Fabric or save an operational receipt.</p>
   </article>
 
-  <article id="verification">
-    <h2>What was verified for this guide</h2>
-    <p>On December 14, I read the actual production controller definition and the actual TV/Gallery parameter types, defaults, and child schedules. The manual instructions above reflect those reads and the supplied morning sequence. I did not execute the production controller or any production pipeline, change a schedule, or modify a production definition to create this guide. No end-to-end manual recovery was performed as part of this documentation check.</p>
-    <p>Definitions can change. Before a later recovery I recheck the run dialog and current controller policy rather than assume an older screenshot or guide still matches.</p>
-  </article>
+  <article id="verification"><h2>What was verified for this guide</h2><p>The real dev manual chain passed twice, including the final frozen validation-only code. Both model refreshes and Warehouse freshness phases passed; all six PNGs were directly verified. The tested artifacts were promoted with explicit production mappings and backed-up definitions. Production acceptance completed in isolated folders: all six PNGs passed direct validation, Gallery published that exact batch, both HTML uploads and no-send email validation passed, and the active run marker was released. The normal last-good output remained unchanged.</p><p>The separate dev Dataverse credential and SAP dimension-key issues remain unresolved and recorded; optional routing does not repair them. Semantic-model definitions and DW_Gold schema, procedures, and SQL project remain outside this release.</p></article>
 </main>
 <footer>Production operations guide · America/Chicago · Credentials and detailed execution receipts stay private.</footer>
 </body>
