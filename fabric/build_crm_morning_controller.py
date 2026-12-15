@@ -40,7 +40,7 @@ if profile['environment']=='dev':
   SOURCE_LAKEHOUSE_ID=profile['lakehouseId'],SOURCE_FILES_PATH=export_files,
   CAROUSEL_FOLDER_PATH='Shared Documents/CRMControllerDevValidation',
   SHAREPOINT_HTML_FILENAME='power-bi-gallery-crm-controller-dev-latest.html',
-  CAROUSEL_DELETE_ENABLED=False,SEND_GALLERY_EMAIL=False)
+  CAROUSEL_CLEANUP_ENABLED=False,CAROUSEL_DELETE_ENABLED=False,SEND_GALLERY_EMAIL=False)
 else:export_files='Files/TV-Display'
 
 class FabricAPI:
