@@ -137,7 +137,8 @@ def notebook():
               'sys.modules["crm_morning_controller"]=module\n'
               f'exec(compile({module!r},"crm_morning_controller.py","exec"),module.__dict__)\n')
     return dict(nbformat=4, nbformat_minor=5, metadata=dict(
-        kernelspec=dict(display_name='Synapse PySpark', language='python', name='synapse_pyspark'),
+        kernel_info=dict(name='jupyter', jupyter_kernel_name='python3.12'),
+        kernelspec=dict(display_name='Jupyter', name='jupyter'),
         language_info=dict(name='python')), cells=[
             dict(cell_type='markdown', metadata={}, source=['# CRM morning controller\n',
                  'Interactive defaults preview only. Manual execution needs RUN_MODE="manual" and EXECUTE=True.\n']),
