@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 CENTRAL = ZoneInfo('America/Chicago')
 TERMINAL = {'Completed', 'Failed', 'Cancelled', 'Canceled', 'Deduped'}
-MARKERS = {'sap': 'Publish_Batch', 'silver': 'Call Notebook RefreshMaterializedViews',
+MARKERS = {'sap': 'Publish_Batch', 'crm_sap': 'Publish_Batch', 'silver': 'Call Notebook RefreshMaterializedViews',
            'gold': 'Verify_CRM_Publication', 'tv': 'Export_Report_Images_To_OneLake'}
 
 
@@ -49,18 +49,30 @@ def verified(api, key, job):
                     for a in api.activities(key, job)), f'{key}: missing successful {marker}')
 
 
-def readiness(api, day, *, require_scheduled_silver=True):
+def readiness(api, day, *, require_scheduled_silver=True, dynamics_required=True,
+              crm_sap_key='sap'):
     """Verify exact latest eligible runs; scheduled mode also requires 6 AM Silver."""
-    evidence, blockers, fatal = {}, [], False
-    for key, minimum in [('sap', time(4, 45)), ('silver', time(6))]:
-        rows = api.jobs(key)
+    evidence, blockers, advisories, fatal = {}, [], [], False
+    sources = [('sap', time(4, 45)), ('silver', time(6))]
+    if crm_sap_key != 'sap':
+        require(crm_sap_key == 'crm_sap', 'Unknown CRM SAP mapping')
+        sources.append(('crm_sap', time(4, 45)))
+    for key, minimum in sources:
+        required = key == 'sap' or dynamics_required
+        issues = blockers if required else advisories
+        try:
+            rows = api.jobs(key)
+        except ControllerError as exc:
+            issues.append(key + ': readiness could not be verified: ' + str(exc))
+            fatal = fatal or required
+            continue
         if any(active(j) for j in rows):
-            blockers.append(key + ': an upstream run is active')
+            issues.append(key + ': an upstream run is active')
             continue
         eligible = sorted([j for j in rows if local_start(j).date() == day
                            and local_start(j).time() >= minimum], key=local_start, reverse=True)
         if not eligible:
-            blockers.append(key + ': no eligible same-day run')
+            issues.append(key + ': no eligible same-day run')
             continue
         try:
             verified(api, key, eligible[0])
@@ -72,9 +84,12 @@ def readiness(api, day, *, require_scheduled_silver=True):
                 verified(api, key, early[0])
                 evidence['scheduledSilver'] = early[0]['id']
         except ControllerError as exc:
-            blockers.append(str(exc))
-            fatal = True
-    return dict(ready=not blockers, blockers=blockers, evidence=evidence, fatal=fatal)
+            issues.append(str(exc))
+            fatal = fatal or required
+    crm_ready = ('silver' in evidence and crm_sap_key in evidence
+                 and (not require_scheduled_silver or 'scheduledSilver' in evidence))
+    return dict(ready=not blockers, blockers=blockers, evidence=evidence, fatal=fatal,
+                crmReady=crm_ready, advisories=advisories)
 
 
 def verify_batch(manifest, marker, *, tv_run_id, day, export_environment,
@@ -153,9 +168,11 @@ class Controller:
                 return job_id
         raise ControllerError(key + ': watch timed out; inspect accepted job before retry')
 
-    def run(self, *, run_mode='scheduled', execute=False, request_id='', wait_seconds=600):
+    def run(self, *, run_mode='scheduled', execute=False, request_id='', wait_seconds=600,
+            dynamics_required=True):
         require(run_mode in ('scheduled', 'manual', 'plan'), 'Unknown RUN_MODE')
         execute = boolean(execute)
+        dynamics_required = boolean(dynamics_required)
         require(type(wait_seconds) is int and 0 <= wait_seconds <= 3600, 'Wait must be 0–3600 seconds')
         now = self.clock().astimezone(CENTRAL)
         day = now.date()
@@ -168,13 +185,18 @@ class Controller:
         preview = run_mode == 'plan' or (run_mode == 'manual' and not execute) or (
             run_mode == 'scheduled' and bool(self.context.get('isForInteractive')))
         require_scheduled_silver = run_mode == 'scheduled'
-        gate = readiness(self.api, day, require_scheduled_silver=require_scheduled_silver)
+        def source_gate():
+            return readiness(self.api, day, require_scheduled_silver=require_scheduled_silver,
+                             dynamics_required=dynamics_required,
+                             crm_sap_key=self.profile.get('crmSapKey', 'sap'))
+        gate = source_gate()
         conflicts = self.preflight('manual' if preview else run_mode, day)
         if preview:
             return dict(status='Ready' if gate['ready'] and not conflicts else 'Blocked',
                         execute=False, businessDateCentral=day.isoformat(),
                         readiness=gate, blockers=gate['blockers'] + conflicts,
-                        plannedStages=['gold', 'tv', 'gallery'])
+                        advisories=gate['advisories'], dynamicsRequired=dynamics_required,
+                        plannedStages=(['gold'] if gate['crmReady'] else []) + ['tv', 'gallery'])
         if run_mode == 'scheduled':
             require(time(7, 15) <= now.time() < time(9), 'Outside scheduled readiness window')
         require(not conflicts, '; '.join(conflicts))
@@ -187,7 +209,7 @@ class Controller:
             if run_mode == 'scheduled':
                 require(self.clock().astimezone(CENTRAL).hour < 9, 'Upstream readiness cutoff reached')
             self.sleep(min(60, max(0, until - self.monotonic())))
-            gate = readiness(self.api, day, require_scheduled_silver=require_scheduled_silver)
+            gate = source_gate()
         request_id = str(UUID(request_id)) if request_id else str(uuid4())
         old = self.store.optional(request_id)
         if old:
@@ -197,16 +219,30 @@ class Controller:
         receipt = dict(requestId=request_id, mode=run_mode, environment=self.profile['environment'],
                        businessDateCentral=day.isoformat(), status='Starting',
                        upstream=gate['evidence'], stages={},
+                       upstreamWorkspaces={k:self.profile.get('sourceWorkspaces',{}).get(k,self.profile.get('workspaceId'))
+                                           for k in gate['evidence']},
+                       dynamicsRequired=dynamics_required, advisories=gate['advisories'],
                        silverEvidencePolicy='scheduled_6am_and_latest' if require_scheduled_silver
                        else 'exact_latest_same_day')
         lock = self.store.acquire(request_id)
         try:
             require(not self.preflight(run_mode, day), 'Preflight changed after lock acquisition')
-            fresh_gate = readiness(self.api, day, require_scheduled_silver=require_scheduled_silver)
+            fresh_gate = source_gate()
             require(fresh_gate['ready'], '; '.join(fresh_gate['blockers']))
             receipt['upstream'] = fresh_gate['evidence']
+            receipt['upstreamWorkspaces'] = {k:self.profile.get('sourceWorkspaces',{}).get(k,self.profile.get('workspaceId'))
+                                             for k in fresh_gate['evidence']}
+            receipt['advisories'] = fresh_gate['advisories']
             self.store.save(receipt)
-            self.launch_and_wait('gold', {}, receipt, run_mode, day)
+            if fresh_gate['crmReady']:
+                self.launch_and_wait('gold', {}, receipt, run_mode, day)
+                receipt['otdDataStatus'] = 'CRMPublicationVerified'
+            else:
+                require(not dynamics_required, 'CRM sources are not ready')
+                receipt['stages']['gold'] = dict(status='Skipped', reason='CRM sources not ready',
+                                                sourceIssues=fresh_gate['advisories'])
+                receipt['otdDataStatus'] = 'LatestAvailable'
+            self.store.save(receipt)
             tv_parameters = dict(strict)
             tv_parameters.update(self.profile.get('tvOverrides', {}))
             require(tv_parameters['freshness_required'] == 'true' and
@@ -227,10 +263,11 @@ class Controller:
             receipt['status'] = 'Completed'
             self.store.save(receipt)
         except Exception as exc:
-            receipt.update(status='NeedsReconciliation' if receipt['stages'] else 'Blocked',
+            attempted = any(s['status'] != 'Skipped' for s in receipt['stages'].values())
+            receipt.update(status='NeedsReconciliation' if attempted else 'Blocked',
                            errorType=type(exc).__name__)
             self.store.save(receipt)
-            if not receipt['stages']:
+            if not attempted:
                 self.store.release(lock)
             # Keep the marker after any attempted submission. Never expire/take over automatically.
             raise

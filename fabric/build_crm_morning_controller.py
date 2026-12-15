@@ -3,7 +3,8 @@ import json
 from pathlib import Path
 
 HERE = Path(__file__).parent
-PARAMETERS = dict(RUN_MODE='scheduled', EXECUTE=False, REQUEST_ID='', MAX_WAIT_SECONDS=600)
+PARAMETERS = dict(RUN_MODE='scheduled', EXECUTE=False, REQUEST_ID='', MAX_WAIT_SECONDS=600,
+                  DYNAMICS_REQUIRED=False)
 
 RUNTIME = r'''import copy,json,hashlib,re,tempfile,time,requests
 from pathlib import Path
@@ -16,7 +17,10 @@ from crm_morning_controller import Controller,ControllerError,require
 profiles={
  '6b0aa155-8df2-4c63-b7f5-4480e7126d9b':dict(environment='dev',
   lakehouseId='8c4f1204-7d92-4e8c-a705-7283a4be4bb5',exportEnvironment='test',
-  ids=dict(sap='fca5346e-efa6-4ea8-a608-76ecb4656ddc',silver='eb329485-8a12-4de5-8734-40ec6572d1d5',gold='6227cb82-5c03-480d-9333-41406cbb0f75',tv='3829f3d8-4045-4209-915e-ac7b6383e506',gallery='cfc38a57-2c2e-430d-9b67-6a50f2b5155e')),
+  # These TV reports use production models; their SAP publication is production.
+  # Dev CRM eligibility is separate and must never borrow that production proof.
+  sourceWorkspaces=dict(sap='1c4fa557-f851-45a5-9cb1-9265902af95a'),crmSapKey='crm_sap',
+  ids=dict(sap='104dbb97-c36d-4a92-ad5d-6d86f30eb582',crm_sap='fca5346e-efa6-4ea8-a608-76ecb4656ddc',silver='eb329485-8a12-4de5-8734-40ec6572d1d5',gold='6227cb82-5c03-480d-9333-41406cbb0f75',tv='3829f3d8-4045-4209-915e-ac7b6383e506',gallery='cfc38a57-2c2e-430d-9b67-6a50f2b5155e')),
  '1c4fa557-f851-45a5-9cb1-9265902af95a':dict(environment='prod',
   lakehouseId='0aa31311-c887-4f14-9a9a-dbc1b2830c16',exportEnvironment='prod',
   ids=dict(sap='104dbb97-c36d-4a92-ad5d-6d86f30eb582',silver='f234bd97-91ff-48cb-a359-3e5c5b856e87',gold='84e4f028-15fa-4d45-a1c0-e1f83454dd5c',tv='5025ce26-eabd-40b2-a168-8d98bd8b38b6',gallery='c089568b-7745-405c-97b3-222c553a7f2d')),
@@ -46,7 +50,13 @@ else:export_files='Files/TV-Display'
 class FabricAPI:
  def request(self,method,url,body=None,safe=False):
   u=urlparse(url)
-  require(u.path.startswith('/v1/workspaces/'+workspace+'/'),'Unexpected Fabric workspace')
+  local=u.path.startswith('/v1/workspaces/'+workspace+'/')
+  upstream=profile.get('sourceWorkspaces',{}).get('sap',workspace)
+  source_root='/v1/workspaces/'+upstream+'/items/'+profile['ids']['sap']+'/jobs/'
+  cross_read=(upstream!=workspace and (
+   (method=='GET' and u.path.startswith(source_root)) or
+   (method=='POST' and safe and bool(re.fullmatch('/v1/workspaces/'+upstream+'/datapipelines/pipelineruns/[0-9a-f-]{36}/queryactivityruns',u.path)))))
+  require(local or cross_read,'Unexpected Fabric workspace or cross-workspace mutation')
   target='https://api.fabric.microsoft.com'+u.path+('?' + u.query if u.query else '')
   for attempt in range(3 if safe else 1):
    try:
@@ -59,7 +69,8 @@ class FabricAPI:
    time.sleep(15*(attempt+1))
   require(200<=r.status_code<300,'Fabric HTTP '+str(r.status_code))
   return r
- def root(self,key):return 'https://api.fabric.microsoft.com/v1/workspaces/'+workspace+'/items/'+profile['ids'][key]
+ def source_workspace(self,key):return profile.get('sourceWorkspaces',{}).get(key,workspace)
+ def root(self,key):return 'https://api.fabric.microsoft.com/v1/workspaces/'+self.source_workspace(key)+'/items/'+profile['ids'][key]
  def jobs(self,key):
   rows=[];url=self.root(key)+'/jobs/instances'
   while url:
@@ -71,7 +82,7 @@ class FabricAPI:
   if stamp.tzinfo is None:stamp=stamp.replace(tzinfo=timezone.utc)
   now=datetime.now(timezone.utc)
   body=dict(filters=[],orderBy=[],lastUpdatedAfter=stamp.isoformat(),lastUpdatedBefore=(now+timedelta(hours=1)).isoformat())
-  url='https://api.fabric.microsoft.com/v1/workspaces/'+workspace+'/datapipelines/pipelineruns/'+job['id']+'/queryactivityruns'
+  url='https://api.fabric.microsoft.com/v1/workspaces/'+self.source_workspace(key)+'/datapipelines/pipelineruns/'+job['id']+'/queryactivityruns'
   result=self.request('POST',url,body,safe=True).json()
   return result.get('value',[]) if isinstance(result,dict) else result
  def submit(self,key,parameters):
@@ -122,7 +133,8 @@ class OneLakeJournal:
 
 runner=Controller(FabricAPI(),OneLakeJournal(),profile,clock=lambda:datetime.now(timezone.utc),
  sleep=time.sleep,monotonic=time.monotonic,context=context)
-result=runner.run(run_mode=RUN_MODE,execute=EXECUTE,request_id=request_id,wait_seconds=int(MAX_WAIT_SECONDS))
+result=runner.run(run_mode=RUN_MODE,execute=EXECUTE,request_id=request_id,wait_seconds=int(MAX_WAIT_SECONDS),
+ dynamics_required=DYNAMICS_REQUIRED)
 print(json.dumps(result))
 notebookutils.notebook.exit(json.dumps(result))
 '''
@@ -158,7 +170,8 @@ def manual_pipeline(workspace_id, notebook_id):
     return dict(properties=dict(concurrency=1, parameters=dict(
         EXECUTE=dict(type='Bool', defaultValue=False),
         REQUEST_ID=dict(type='String', defaultValue=''),
-        MAX_WAIT_SECONDS=dict(type='Int', defaultValue=600)), activities=[dict(
+        MAX_WAIT_SECONDS=dict(type='Int', defaultValue=600),
+        DYNAMICS_REQUIRED=dict(type='Bool', defaultValue=False)), activities=[dict(
             name='Run_Manual_Readiness_Controller', type='TridentNotebook', dependsOn=[],
             policy=dict(timeout='08:00:00', retry=0, retryIntervalInSeconds=30,
                         secureInput=False, secureOutput=False),
@@ -166,6 +179,7 @@ def manual_pipeline(workspace_id, notebook_id):
                 RUN_MODE=dict(type='string', value='manual'),
                 EXECUTE=dict(type='bool', value=expression('EXECUTE')),
                 REQUEST_ID=dict(type='string', value=expression('REQUEST_ID')),
+                DYNAMICS_REQUIRED=dict(type='bool', value=expression('DYNAMICS_REQUIRED')),
                 MAX_WAIT_SECONDS=dict(type='int', value=expression('MAX_WAIT_SECONDS')))))]))
 
 

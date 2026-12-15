@@ -1,10 +1,14 @@
 """Contract tests use fake jobs; no Fabric calls or warehouse writes."""
 import copy
+import ast
+import re
 import unittest
+from types import SimpleNamespace
+from urllib.parse import urlparse
 from datetime import datetime, timezone
 
-from crm_morning_controller import Controller, ControllerError, readiness, verify_batch, local_start
-from build_crm_morning_controller import manual_pipeline
+from crm_morning_controller import Controller, ControllerError, readiness, verify_batch, local_start, require
+from build_crm_morning_controller import manual_pipeline, RUNTIME
 
 DAY = '2026-12-14'
 REQUEST = '11111111-1111-4111-8111-111111111111'
@@ -33,7 +37,7 @@ class API:
     def jobs(self,key):return copy.deepcopy(self.rows[key])
     def schedules(self,key):return [dict(enabled=True)] if key==self.enabled else []
     def activities(self,key,run):
-        markers=dict(sap='Publish_Batch',silver='Call Notebook RefreshMaterializedViews',gold='Verify_CRM_Publication',tv='Export_Report_Images_To_OneLake')
+        markers=dict(sap='Publish_Batch',crm_sap='Publish_Batch',silver='Call Notebook RefreshMaterializedViews',gold='Verify_CRM_Publication',tv='Export_Report_Images_To_OneLake')
         return [dict(activityName=markers.get(key,''),status='Failed' if key==self.bad_marker else 'Succeeded')]
     def submit(self,key,parameters):
         self.submissions.append((key,copy.deepcopy(parameters)))
@@ -80,6 +84,74 @@ class ControllerTests(unittest.TestCase):
         result=self.runner.run(run_mode='manual',execute=False)
         self.assertTrue(result['readiness']['ready']);self.assertFalse(result['execute'])
         self.assertEqual(self.api.submissions,[]);self.assertEqual(self.store.acquisitions,0)
+
+    def test_optional_failed_dynamics_skips_gold_and_hands_off_exact_batch(self):
+        self.api.rows['silver']=[job('silver',14,status='Failed')]
+        result=self.run_manual(dynamics_required=False)
+        self.assertEqual([x[0] for x in self.api.submissions],['tv','gallery'])
+        self.assertEqual(result['stages']['gold']['status'],'Skipped')
+        self.assertEqual(result['otdDataStatus'],'LatestAvailable')
+        self.assertNotIn('silver',result['upstream'])
+        self.assertIn('is Failed',result['advisories'][0])
+        self.assertEqual(self.api.submissions[1][1]['BATCH_ID'],'exact-tv-batch')
+        self.assertEqual(self.api.submissions[0][1]['freshness_required'],'true')
+
+    def test_optional_active_dynamics_does_not_launch_gold(self):
+        self.api.rows['silver']=[job('silver',14,status='InProgress')]
+        result=self.run_manual(dynamics_required='false')
+        self.assertEqual(result['otdDataStatus'],'LatestAvailable')
+        self.assertEqual([x[0] for x in self.api.submissions],['tv','gallery'])
+
+    def test_optional_dynamics_keeps_sap_mandatory(self):
+        self.api.rows['sap']=[job('sap',14,status='Failed')]
+        with self.assertRaises(ControllerError):self.run_manual(dynamics_required=False)
+        self.assertEqual(self.api.submissions,[])
+
+    def test_optional_dynamics_api_failure_is_recorded_without_claiming_success(self):
+        jobs=self.api.jobs
+        def unavailable(key):
+            if key=='silver':raise ControllerError('Fabric HTTP 403')
+            return jobs(key)
+        self.api.jobs=unavailable
+        result=self.run_manual(dynamics_required=False)
+        self.assertEqual(result['otdDataStatus'],'LatestAvailable')
+        self.assertTrue(any('could not be verified' in a for a in result['advisories']))
+        self.assertNotIn('silver',result['upstream'])
+
+    def test_optional_dynamics_keeps_warehouse_date_mandatory(self):
+        self.api.rows['silver']=[]
+        self.store.page['freshness']['beforePublication'][0]['dataDateCentral']='2026-12-13'
+        with self.assertRaises(ControllerError):self.run_manual(dynamics_required=False)
+        self.assertEqual([x[0] for x in self.api.submissions],['tv'])
+        self.assertTrue(self.store.held)
+
+    def test_dev_crm_cannot_borrow_production_sap_proof(self):
+        self.profile['crmSapKey']='crm_sap'
+        self.api.rows['crm_sap']=[job('crm_sap',14,status='Failed')]
+        result=self.run_manual(dynamics_required=False)
+        self.assertEqual([x[0] for x in self.api.submissions],['tv','gallery'])
+        self.assertNotIn('crm_sap',result['upstream'])
+        self.assertTrue(any('crm_sap' in a for a in result['advisories']))
+
+    def test_healthy_optional_dynamics_still_runs_verified_gold(self):
+        result=self.run_manual(dynamics_required=False)
+        self.assertEqual([x[0] for x in self.api.submissions],['gold','tv','gallery'])
+        self.assertEqual(result['otdDataStatus'],'CRMPublicationVerified')
+
+    def test_optional_scheduled_missing_six_am_skips_gold(self):
+        self.api.rows['silver']=self.api.rows['silver'][:1]
+        self.now=datetime(2026,12,14,14,tzinfo=timezone.utc)
+        self.runner.context=dict(isForInteractive=False)
+        self.api.rows['controller']=[job('controller',13,status='InProgress',invoke='Scheduled')]
+        result=self.runner.run(dynamics_required=False)
+        self.assertEqual([x[0] for x in self.api.submissions],['tv','gallery'])
+        self.assertTrue(any('6 AM' in a for a in result['advisories']))
+
+    def test_optional_dynamics_does_not_hide_submitted_gold_failure(self):
+        self.api.failed='gold'
+        with self.assertRaises(ControllerError):self.run_manual(dynamics_required=False)
+        self.assertEqual([x[0] for x in self.api.submissions],['gold'])
+        self.assertTrue(self.store.held)
 
     def test_interactive_default_cannot_borrow_scheduled_job(self):
         self.api.rows['controller']=[job('controller',13,status='InProgress',invoke='Scheduled')]
@@ -199,12 +271,53 @@ class ControllerTests(unittest.TestCase):
     def test_one_click_launcher_defaults_to_preview_and_no_retry(self):
         result=manual_pipeline('6b0aa155-8df2-4c63-b7f5-4480e7126d9b',REQUEST)['properties']
         self.assertIs(result['parameters']['EXECUTE']['defaultValue'],False)
+        self.assertIs(result['parameters']['DYNAMICS_REQUIRED']['defaultValue'],False)
         self.assertEqual(result['concurrency'],1)
         self.assertEqual(result['activities'][0]['policy']['retry'],0)
         self.assertEqual(result['activities'][0]['typeProperties']['parameters']['RUN_MODE']['value'],'manual')
 
     def test_launcher_rejects_unmapped_workspace(self):
         with self.assertRaises(ValueError):manual_pipeline('unknown',REQUEST)
+
+
+class RuntimeBoundaryTests(unittest.TestCase):
+    def setUp(self):
+        self.dev='6b0aa155-8df2-4c63-b7f5-4480e7126d9b'
+        self.prod='1c4fa557-f851-45a5-9cb1-9265902af95a'
+        self.sap='104dbb97-c36d-4a92-ad5d-6d86f30eb582'
+        self.calls=[]
+        def request(method,url,**kw):
+            self.calls.append((method,url))
+            return SimpleNamespace(status_code=200,json=lambda:dict(value=[]))
+        scope=dict(workspace=self.dev,profile=dict(sourceWorkspaces=dict(sap=self.prod),
+                   ids=dict(sap=self.sap,crm_sap='dev-sap')),urlparse=urlparse,re=re,require=require,
+                   requests=SimpleNamespace(request=request),
+                   notebookutils=SimpleNamespace(credentials=SimpleNamespace(getToken=lambda audience:'test-token')))
+        cls=next(n for n in ast.parse(RUNTIME).body if isinstance(n,ast.ClassDef) and n.name=='FabricAPI')
+        exec(compile(ast.Module(body=[cls],type_ignores=[]),'runtime-boundary','exec'),scope)
+        self.api=scope['FabricAPI']()
+
+    def test_read_actual_model_sap_without_repointing_dev_crm(self):
+        self.assertTrue(self.api.root('sap').endswith('/'+self.prod+'/items/'+self.sap))
+        self.assertTrue(self.api.root('crm_sap').endswith('/'+self.dev+'/items/dev-sap'))
+        self.api.jobs('sap')
+        self.assertEqual(len(self.calls),1)
+
+    def test_cross_workspace_pipeline_submission_is_denied(self):
+        url=self.api.root('sap')+'/jobs/instances?jobType=Pipeline'
+        with self.assertRaises(ControllerError):self.api.request('POST',url,{},safe=True)
+        self.assertEqual(self.calls,[])
+
+    def test_cross_workspace_unrelated_read_is_denied(self):
+        url='https://api.fabric.microsoft.com/v1/workspaces/'+self.prod+'/items/unrelated/jobs/instances'
+        with self.assertRaises(ControllerError):self.api.request('GET',url,safe=True)
+        self.assertEqual(self.calls,[])
+
+    def test_source_activity_query_is_allowed_only_as_safe_read(self):
+        url='https://api.fabric.microsoft.com/v1/workspaces/'+self.prod+'/datapipelines/pipelineruns/'+REQUEST+'/queryactivityruns'
+        with self.assertRaises(ControllerError):self.api.request('POST',url,{})
+        self.api.request('POST',url,{},safe=True)
+        self.assertEqual(len(self.calls),1)
 
 
 if __name__=='__main__':unittest.main()
