@@ -4,7 +4,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 PARAMETERS = dict(RUN_MODE='scheduled', EXECUTE=False, REQUEST_ID='', MAX_WAIT_SECONDS=600,
-                  DYNAMICS_REQUIRED=False)
+                  DYNAMICS_REQUIRED=False, VALIDATION_ONLY=False)
 
 RUNTIME = r'''import copy,json,hashlib,re,tempfile,time,requests
 from pathlib import Path
@@ -12,7 +12,7 @@ from datetime import datetime,timedelta,timezone
 from urllib.parse import urlparse,quote
 from uuid import UUID
 import notebookutils
-from crm_morning_controller import Controller,ControllerError,require
+from crm_morning_controller import Controller,ControllerError,require,boolean
 
 profiles={
  '6b0aa155-8df2-4c63-b7f5-4480e7126d9b':dict(environment='dev',
@@ -37,13 +37,18 @@ request_id=str(UUID(REQUEST_ID)) if REQUEST_ID else ''
 from uuid import uuid4
 request_id=request_id or str(uuid4())
 print('CONTROLLER_REQUEST_ID',request_id)
-if profile['environment']=='dev':
+validation_requested=boolean(VALIDATION_ONLY)
+require(not validation_requested or RUN_MODE in ('manual','plan'),
+ 'VALIDATION_ONLY is an explicit manual/plan option, not a scheduled setting')
+profile['executionScope']='Validation' if profile['environment']=='dev' or validation_requested else 'Daily'
+if profile['executionScope']=='Validation':
  export_files='Files/TV-Display/validation/crm-controller/'+request_id
- profile['tvOverrides']=dict(environment='test',output_files_path=export_files,pisignage_enabled=False)
- profile['galleryOverrides']=dict(SOURCE_ENVIRONMENT='test',SOURCE_WORKSPACE_ID=workspace,
+ profile['tvOverrides']=dict(environment=profile['exportEnvironment'],output_files_path=export_files,pisignage_enabled=False)
+ label='Dev' if profile['environment']=='dev' else 'Prod'
+ profile['galleryOverrides']=dict(SOURCE_ENVIRONMENT=profile['exportEnvironment'],SOURCE_WORKSPACE_ID=workspace,
   SOURCE_LAKEHOUSE_ID=profile['lakehouseId'],SOURCE_FILES_PATH=export_files,
-  CAROUSEL_FOLDER_PATH='Shared Documents/CRMControllerDevValidation',
-  SHAREPOINT_HTML_FILENAME='power-bi-gallery-crm-controller-dev-latest.html',
+  CAROUSEL_FOLDER_PATH='Shared Documents/CRMController'+label+'Validation',
+  SHAREPOINT_HTML_FILENAME='power-bi-gallery-crm-controller-'+label.lower()+'-latest.html',
   CAROUSEL_CLEANUP_ENABLED=False,CAROUSEL_DELETE_ENABLED=False,SEND_GALLERY_EMAIL=False)
 else:export_files='Files/TV-Display'
 
@@ -171,7 +176,8 @@ def manual_pipeline(workspace_id, notebook_id):
         EXECUTE=dict(type='Bool', defaultValue=False),
         REQUEST_ID=dict(type='String', defaultValue=''),
         MAX_WAIT_SECONDS=dict(type='Int', defaultValue=600),
-        DYNAMICS_REQUIRED=dict(type='Bool', defaultValue=False)), activities=[dict(
+        DYNAMICS_REQUIRED=dict(type='Bool', defaultValue=False),
+        VALIDATION_ONLY=dict(type='Bool', defaultValue=False)), activities=[dict(
             name='Run_Manual_Readiness_Controller', type='TridentNotebook', dependsOn=[],
             policy=dict(timeout='08:00:00', retry=0, retryIntervalInSeconds=30,
                         secureInput=False, secureOutput=False),
@@ -180,6 +186,7 @@ def manual_pipeline(workspace_id, notebook_id):
                 EXECUTE=dict(type='bool', value=expression('EXECUTE')),
                 REQUEST_ID=dict(type='string', value=expression('REQUEST_ID')),
                 DYNAMICS_REQUIRED=dict(type='bool', value=expression('DYNAMICS_REQUIRED')),
+                VALIDATION_ONLY=dict(type='bool', value=expression('VALIDATION_ONLY')),
                 MAX_WAIT_SECONDS=dict(type='int', value=expression('MAX_WAIT_SECONDS')))))]))
 
 

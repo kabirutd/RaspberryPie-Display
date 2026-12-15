@@ -3,6 +3,9 @@ import copy
 import ast
 import re
 import unittest
+from unittest.mock import patch
+from contextlib import redirect_stdout
+from io import StringIO
 from types import SimpleNamespace
 from urllib.parse import urlparse
 from datetime import datetime, timezone
@@ -272,12 +275,53 @@ class ControllerTests(unittest.TestCase):
         result=manual_pipeline('6b0aa155-8df2-4c63-b7f5-4480e7126d9b',REQUEST)['properties']
         self.assertIs(result['parameters']['EXECUTE']['defaultValue'],False)
         self.assertIs(result['parameters']['DYNAMICS_REQUIRED']['defaultValue'],False)
+        self.assertIs(result['parameters']['VALIDATION_ONLY']['defaultValue'],False)
         self.assertEqual(result['concurrency'],1)
         self.assertEqual(result['activities'][0]['policy']['retry'],0)
         self.assertEqual(result['activities'][0]['typeProperties']['parameters']['RUN_MODE']['value'],'manual')
 
     def test_launcher_rejects_unmapped_workspace(self):
         with self.assertRaises(ValueError):manual_pipeline('unknown',REQUEST)
+
+
+class RuntimeProfileTests(unittest.TestCase):
+    def profile(self,workspace,validation=False,mode='manual'):
+        fake=SimpleNamespace(runtime=SimpleNamespace(context=dict(currentWorkspaceId=workspace,currentNotebookId=REQUEST)))
+        scope=dict(RUN_MODE=mode,REQUEST_ID=REQUEST,VALIDATION_ONLY=validation)
+        with patch.dict('sys.modules',dict(notebookutils=fake,requests=SimpleNamespace())),redirect_stdout(StringIO()):
+            exec(compile(RUNTIME.split('class FabricAPI:')[0],'runtime-profile','exec'),scope)
+        return scope
+
+    def test_production_validation_is_isolated_and_delivery_is_off(self):
+        p=self.profile('1c4fa557-f851-45a5-9cb1-9265902af95a',True)['profile']
+        self.assertEqual(p['executionScope'],'Validation')
+        self.assertEqual(p['tvOverrides']['environment'],'prod')
+        self.assertIn('/validation/crm-controller/',p['tvOverrides']['output_files_path'])
+        self.assertIs(p['tvOverrides']['pisignage_enabled'],False)
+        for k in ('SEND_GALLERY_EMAIL','CAROUSEL_CLEANUP_ENABLED','CAROUSEL_DELETE_ENABLED'):
+            self.assertIs(p['galleryOverrides'][k],False)
+        self.assertEqual(p['galleryOverrides']['CAROUSEL_FOLDER_PATH'],'Shared Documents/CRMControllerProdValidation')
+        self.assertNotEqual(p['galleryOverrides']['SHAREPOINT_HTML_FILENAME'],'power-bi-gallery-latest.html')
+
+    def test_production_daily_keeps_existing_child_defaults(self):
+        result=self.profile('1c4fa557-f851-45a5-9cb1-9265902af95a')
+        self.assertEqual(result['profile']['executionScope'],'Daily')
+        self.assertEqual(result['export_files'],'Files/TV-Display')
+        self.assertNotIn('tvOverrides',result['profile'])
+        self.assertNotIn('galleryOverrides',result['profile'])
+
+    def test_dev_stays_isolated_and_crm_proof_is_separate(self):
+        p=self.profile('6b0aa155-8df2-4c63-b7f5-4480e7126d9b')['profile']
+        self.assertEqual(p['executionScope'],'Validation')
+        self.assertEqual(p['tvOverrides']['environment'],'test')
+        self.assertEqual(p['crmSapKey'],'crm_sap')
+        self.assertNotEqual(p['ids']['sap'],p['ids']['crm_sap'])
+
+    def test_scheduled_validation_flag_is_rejected(self):
+        with self.assertRaises(ControllerError):self.profile('1c4fa557-f851-45a5-9cb1-9265902af95a',True,'scheduled')
+
+    def test_unknown_workspace_is_rejected(self):
+        with self.assertRaises(ControllerError):self.profile('unknown')
 
 
 class RuntimeBoundaryTests(unittest.TestCase):

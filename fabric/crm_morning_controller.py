@@ -217,6 +217,7 @@ class Controller:
             require(old.get('status') == 'Completed', 'Earlier request needs reconciliation; not a resume switch')
             return dict(status='AlreadyCompleted', requestId=request_id, batchId=old['batchId'])
         receipt = dict(requestId=request_id, mode=run_mode, environment=self.profile['environment'],
+                       executionScope=self.profile.get('executionScope','Daily'),
                        businessDateCentral=day.isoformat(), status='Starting',
                        upstream=gate['evidence'], stages={},
                        upstreamWorkspaces={k:self.profile.get('sourceWorkspaces',{}).get(k,self.profile.get('workspaceId'))
