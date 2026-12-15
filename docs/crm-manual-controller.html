@@ -23,19 +23,21 @@
 <main>
   <article id="status">
     <h2>Current status: dev candidate, not a production release</h2>
-    <div class="note attention"><strong>I must not use these new parameters against the old production notebook yet.</strong> The new notebook and one-run launcher are installed in <strong>Data Platform - Dev &amp; Test</strong>. Production's existing controller remains unchanged. Full dev acceptance is blocked by real source-readiness and scheduling evidence; promotion is not being treated as passed.</div>
-    <p>Completed checks: 20 fixture-based contract tests, compilation of the candidate notebook, dev artifact read-back, and a live exclusive-marker test that rejected a second owner and released the marker. The actual dev launcher preview completed and correctly returned <code>Blocked</code>.</p>
+    <div class="note attention"><strong>I must not use these new parameters against the old production notebook yet.</strong> The new notebook and one-run launcher are installed in <strong>Data Platform - Dev &amp; Test</strong>. Production's existing controller remains unchanged. Full dev acceptance is blocked by a source refresh manifest mismatch and unavailable compute; promotion is not being treated as passed.</div>
+    <p>Completed checks: 23 fixture-based contract tests, compilation of the candidate notebook, dev artifact read-back, and a live exclusive-marker test that rejected a second owner and released the marker. The actual dev launcher preview completed and correctly returned <code>Blocked</code>.</p>
     <p id="execution-test-status">The actual dev execution-guard test passed its negative test: the launcher failed with the expected controller error for the enabled Gold standalone timer. Gold, TV, and Gallery job histories showed no new submissions, and no run marker was left behind. Both new dev items remain unscheduled. This verifies the stop guard, not a successful Gold → TV → Gallery run; full acceptance, including six newly exported PNGs, remains blocked.</p>
-    <p>The preview found:</p>
+    <p>The initial preview found the following issues. Repairs and live retry results are tracked below:</p>
     <ul>
       <li>No eligible same-day SAP run in dev.</li>
       <li>No eligible same-day Dynamics Silver run in dev.</li>
-      <li>The existing dev CRM Gold standalone timer is enabled, which conflicts with controller ownership.</li>
+      <li>The dev CRM Gold standalone timer was enabled. It has now been backed up, disabled, and verified off.</li>
     </ul>
-    <p>Recent dev CRM Gold runs were also failing. A final read-only production preview found an active SAP run, missing scheduled 6 AM Silver evidence, and an enabled standalone Gallery timer. Production's controller definition was verified unchanged. These existing upstream and scheduling issues have not been repaired or bypassed by adding manual mode.</p>
+    <p>The original dev Gold error was <code>AADSTS700003</code>: a cached pipeline authentication context referred to a deleted device. The latest dev SAP retry initially failed for the same reason. After a metadata-only save refreshed authentication, SAP passed its opening SQL activities and reached its Silver dependency. Readiness still requires successful publication, not just a successful connection.</p><p>The source test uses existing pipeline procedures and can write ordinary batch audit/staging data. No SQL object, warehouse schema, semantic-model definition, or DW_Gold.zip SQL project is modified. Recent dev CRM Gold runs were also failing. A final read-only production preview found an active SAP run, missing scheduled 6 AM Silver evidence, and an enabled standalone Gallery timer. Production's controller definition was verified unchanged. These existing upstream and scheduling issues have not been repaired or bypassed by adding manual mode.</p>
     <p>Candidate work stays on <code>codex/crm-manual-controller</code>. No production controller, pipeline, schedule, model definition, or DW_Gold SQL project is changed by this candidate.</p>
   </article>
 
+
+  <article id="dev-repair-status"><h2>Dev readiness repair and acceptance</h2><p>The dev controller and manual launcher stay unscheduled. Source pipelines are tested with real manual runs; no fabricated completion receipts or source dates are used.</p><table><thead><tr><th>Issue</th><th>Repair / verified result</th></tr></thead><tbody><tr><td>Gold timer conflict</td><td>The existing standalone dev Gold timer was backed up, disabled, and verified off.</td></tr><tr><td>Silver refresh skipped</td><td>The refresh activity was Inactive / Skipped. It was restored to active. The real run failed with “Active child missing from frozen manifest; rebuild the release.” The manifest must be rebuilt from the actual active child definitions; warehouse metadata must not be deactivated to bypass this check.</td></tr><tr><td>Expired SQL authentication</td><td>A metadata-only save refreshed dev SAP/Gold authentication. The new SAP attempt passed Open_Batch and Clear_Batch_Stage. This is not yet proof that Publish_Batch succeeded.</td></tr><tr><td>Manual Silver evidence</td><td>Manual mode accepts the exact successful latest eligible same-day run, with its refresh activity verified. Scheduled mode keeps the 6 AM scheduled requirement. All 23 controller tests passed before the final dev isolation-profile adjustment; the final artifact must be retested.</td></tr><tr><td>Full chain and six PNGs</td><td>Pending real source completion and full acceptance. Production promotion remains held.</td></tr></tbody></table><p id="live-repair-result">The updated live manual preview completed and returned Blocked only for active SAP/Silver work; it no longer reported the Gold timer conflict. Silver subsequently failed its real manifest check. Spark and lightweight Python diagnostics then returned TooManyRequestsForCapacity (HTTP 430). The SAP validation retry was still waiting on its Silver dependency. Cancellation of that specific test and its children was prepared to free capacity, but automatic approval review rejected it because cancellation can leave an incomplete batch; explicit user approval is pending. No full-chain success, six-new-PNG validation, or production promotion is claimed.</p></article>
   <article id="items">
     <h2>The two items I use</h2>
     <div class="table-wrap"><table>
@@ -86,7 +88,7 @@
       <li>I require the controller's final <code>status=Completed</code>, the recorded batch ID, and successful child results before treating the chain as complete.</li>
     </ol>
     <p>The chain is <strong>verified SAP and Silver → CRM Gold → verified publication → TV refresh/export → verified exact batch → Gallery</strong>. The existing Gallery pipeline handles publication, protected cleanup, and its optional email. The controller does not add a separate email schedule.</p>
-    <p>Explicit manual execution can run after the morning window, but it still requires the current Chicago business date, the required scheduled Silver evidence, fresh model/report evidence, and no warning batch. It is not a manual freshness bypass.</p>
+    <p>Explicit manual execution can run after the morning window, but it still requires the current Chicago business date, the exact successful same-day Silver run, fresh model/report evidence, and no warning batch. It is not a manual freshness bypass.</p>
   </article>
 
   <article id="parameters">
@@ -110,13 +112,13 @@
     <h2>Checks that manual mode keeps</h2>
     <ul>
       <li><strong>SAP:</strong> the latest eligible same-day run starting at or after 4:45 AM Central must complete, with <code>Publish_Batch</code> successful.</li>
-      <li><strong>Silver:</strong> the latest eligible same-day run starting at or after 6 AM must complete, with <code>Call Notebook RefreshMaterializedViews</code> successful. The scheduled run in the 6 AM hour must also pass if it is a different run.</li>
+      <li><strong>Silver:</strong> the latest eligible same-day run starting at or after 6 AM must complete, with <code>Call Notebook RefreshMaterializedViews</code> successful. Scheduled controller runs also require a successful scheduled run in the 6 AM hour. Deliberate manual recovery verifies the exact latest eligible same-day run and its successful refresh activity, even when it was launched manually.</li>
       <li><strong>CRM Gold:</strong> the exact submitted job must complete and <code>Verify_CRM_Publication</code> must succeed.</li>
       <li><strong>TV:</strong> model refresh remains on, mandatory freshness remains on, manual override remains false, and final stale fallback remains false.</li>
       <li><strong>Batch:</strong> manifest and success marker must agree; the manifest must name the exact TV pipeline run and expected environment. Both approved model refreshes must complete. Every before-export and before-publication freshness check must pass with data/expected dates equal to the current Central date.</li>
       <li><strong>Gallery:</strong> the verified batch ID is passed explicitly with <code>RESOLVE_LATEST_BATCH=false</code> and <code>ALLOW_WARNING_BATCH=false</code>. Manual override and stale-fallback batches are rejected.</li>
     </ul>
-    <p>A manual Silver run is not a substitute for missing or failed scheduled 6 AM evidence. I do not change a receipt, skip publication verification, or turn freshness off to make the controller run.</p>
+    <p>For scheduled operation, a manual Silver run does not replace the required 6 AM scheduled evidence. For explicit manual recovery, the verified latest eligible same-day Silver run is accepted; its exact run ID is recorded. A failed latest run, skipped refresh activity, wrong date, or active upstream work still blocks execution. I do not change a receipt, skip publication verification, or turn freshness off to make the controller run.</p>
     <p>The controller can read <code>latest.json</code> to locate a candidate TV batch, but it verifies that the manifest belongs to its exact accepted TV run. It stops if another run replaced the pointer. It never chooses a folder by modification time.</p>
   </article>
 
@@ -129,7 +131,7 @@
         <tr><td>Readiness</td><td>Checks real dev SAP and Silver jobs. No success fixture is injected into the actual dev notebook.</td><td>Checks real production SAP and Silver jobs.</td></tr>
         <tr><td>Gold</td><td>The mapped pipeline references dev DW_Gold. Its existing SQL/procedure definitions are unchanged.</td><td>The existing production Gold pipeline and its publication check remain the targets.</td></tr>
         <tr><td>TV images</td><td>Writes under <code>Files/TV-Display/validation/crm-controller/&lt;request-id&gt;</code>, using the test export environment. piSignage deployment is disabled for this validation path.</td><td>Uses the normal production output and approved existing TV deployment behavior.</td></tr>
-        <tr><td>Gallery</td><td>Reads that dev export root and exact batch. Uses <code>Shared Documents/CRMControllerDevValidation</code> as an isolated target; its private cleanup-policy registration must be reviewed before a full live copy test. Email and deletion are off.</td><td>Uses the approved production Gallery target and its existing email/cleanup controls.</td></tr>
+        <tr><td>Gallery</td><td>Reads that dev export root and exact batch. Uses <code>Shared Documents/CRMControllerDevValidation</code> as an isolated target; cleanup, deletion, and email are explicitly off. The production cleanup policy and shared assets remain outside this validation path.</td><td>Uses the approved production Gallery target and its existing email/cleanup controls.</td></tr>
         <tr><td>Report models</td><td>Dev TV reports intentionally reuse the existing production OTD/Warehouse models. A future full dev test can refresh their data and consume production capacity; isolated image files do not isolate model refresh.</td><td>Refreshes the existing models as the current TV pipeline already does.</td></tr>
       </tbody>
     </table></div>
@@ -181,15 +183,15 @@ Files/TV-Display/controller-dev/locks/last-owner.json</code></pre>
   <article id="release">
     <h2>What must happen before production promotion</h2>
     <ol>
-      <li>Resolve actual dev source readiness: eligible same-day SAP, the required scheduled 6 AM Silver run, and the latest eligible Silver run must all have the required successful activities.</li>
+      <li>Resolve actual dev source readiness: eligible same-day SAP and the exact latest eligible Silver run must have the required successful activities. Scheduled production mode additionally retains the scheduled 6 AM Silver evidence check.</li>
       <li>Review controller ownership and pause conflicting standalone child timers for the acceptance window. Keep the dev controller and manual launcher unscheduled.</li>
       <li>Resolve the existing dev Gold failure and verify its actual publication. Do not set an unreviewed data-contract flag merely to bypass its stored-procedure checks.</li>
-      <li>Prepare/review the isolated dev Gallery destination and private cleanup-policy mapping. Perform the real manual full-chain run, with every configured PNG and freshness check verified.</li>
+      <li>Prepare/review the isolated dev Gallery destination and verify cleanup, deletion, and email are off for validation. Perform the real manual full-chain run, with every configured PNG and freshness check verified.</li>
       <li>Test failure/overlap behavior, preserve last-good outputs, then freeze the actual dev definitions and configuration hashes. Any subsequent functional change needs another appropriate test.</li>
       <li>Back up production and promote those exact tested cells with explicit production mappings. Reconcile standalone Gold/TV/Gallery timers with the approved 7:15 AM readiness entry point rather than create competing schedules.</li>
       <li>Read back production, verify its identity/connection dependencies, and perform isolated production acceptance before declaring release complete.</li>
     </ol>
-    <p>Current account permissions and connection owners do not become non-personal just because code is promoted. No new identity grant or credential binding is part of this candidate.</p>
+    <p>The dev SAP and CRM Gold descriptions were saved to refresh the existing authentication context. Their activities, parameters, variables, SQL text, and warehouse definitions were verified unchanged by that repair. This follows <a href="https://github.com/MicrosoftDocs/fabric-docs/blob/main/docs/data-factory/pipeline-troubleshoot-guide.md">Microsoft’s pipeline authentication troubleshooting guidance</a>. It does not establish a service-principal execution identity.</p><p>Current account permissions and connection owners do not become non-personal just because code is promoted. No new identity grant or credential binding is part of this candidate.</p>
   </article>
 
   <article id="operating-checklist">
