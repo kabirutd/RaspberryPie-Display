@@ -49,8 +49,8 @@ def verified(api, key, job):
                     for a in api.activities(key, job)), f'{key}: missing successful {marker}')
 
 
-def readiness(api, day):
-    """Retain both latest-eligible evidence and the scheduled 6 AM Silver gate."""
+def readiness(api, day, *, require_scheduled_silver=True):
+    """Verify exact latest eligible runs; scheduled mode also requires 6 AM Silver."""
     evidence, blockers, fatal = {}, [], False
     for key, minimum in [('sap', time(4, 45)), ('silver', time(6))]:
         rows = api.jobs(key)
@@ -65,7 +65,7 @@ def readiness(api, day):
         try:
             verified(api, key, eligible[0])
             evidence[key] = eligible[0]['id']
-            if key == 'silver':
+            if key == 'silver' and require_scheduled_silver:
                 early = [j for j in eligible if j['invokeType'] == 'Scheduled'
                          and local_start(j).hour == 6]
                 require(bool(early), 'silver: scheduled 6 AM Central evidence is missing')
@@ -167,7 +167,8 @@ class Controller:
         # An interactive default can NEVER inherit another active scheduled job.
         preview = run_mode == 'plan' or (run_mode == 'manual' and not execute) or (
             run_mode == 'scheduled' and bool(self.context.get('isForInteractive')))
-        gate = readiness(self.api, day)
+        require_scheduled_silver = run_mode == 'scheduled'
+        gate = readiness(self.api, day, require_scheduled_silver=require_scheduled_silver)
         conflicts = self.preflight('manual' if preview else run_mode, day)
         if preview:
             return dict(status='Ready' if gate['ready'] and not conflicts else 'Blocked',
@@ -186,7 +187,7 @@ class Controller:
             if run_mode == 'scheduled':
                 require(self.clock().astimezone(CENTRAL).hour < 9, 'Upstream readiness cutoff reached')
             self.sleep(min(60, max(0, until - self.monotonic())))
-            gate = readiness(self.api, day)
+            gate = readiness(self.api, day, require_scheduled_silver=require_scheduled_silver)
         request_id = str(UUID(request_id)) if request_id else str(uuid4())
         old = self.store.optional(request_id)
         if old:
@@ -195,11 +196,13 @@ class Controller:
             return dict(status='AlreadyCompleted', requestId=request_id, batchId=old['batchId'])
         receipt = dict(requestId=request_id, mode=run_mode, environment=self.profile['environment'],
                        businessDateCentral=day.isoformat(), status='Starting',
-                       upstream=gate['evidence'], stages={})
+                       upstream=gate['evidence'], stages={},
+                       silverEvidencePolicy='scheduled_6am_and_latest' if require_scheduled_silver
+                       else 'exact_latest_same_day')
         lock = self.store.acquire(request_id)
         try:
             require(not self.preflight(run_mode, day), 'Preflight changed after lock acquisition')
-            fresh_gate = readiness(self.api, day)
+            fresh_gate = readiness(self.api, day, require_scheduled_silver=require_scheduled_silver)
             require(fresh_gate['ready'], '; '.join(fresh_gate['blockers']))
             receipt['upstream'] = fresh_gate['evidence']
             self.store.save(receipt)

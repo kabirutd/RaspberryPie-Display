@@ -96,8 +96,27 @@ class ControllerTests(unittest.TestCase):
         with self.assertRaises(ControllerError):self.run_manual()
         self.assertEqual(self.api.submissions,[]);self.assertEqual(self.store.acquisitions,0)
 
-    def test_manual_silver_does_not_replace_scheduled_six_am(self):
+    def test_manual_accepts_exact_verified_same_day_silver_without_timer(self):
         self.api.rows['silver']=self.api.rows['silver'][:1]
+        result=self.run_manual()
+        self.assertEqual(result['status'],'Completed')
+        self.assertEqual(result['upstream']['silver'],'silver-job')
+        self.assertEqual(result['silverEvidencePolicy'],'exact_latest_same_day')
+
+    def test_scheduled_still_requires_scheduled_six_am_silver(self):
+        self.api.rows['silver']=self.api.rows['silver'][:1]
+        gate=readiness(self.api,self.now.astimezone(local_start(job('sap',11)).tzinfo).date())
+        self.assertFalse(gate['ready'])
+        self.assertIn('silver: scheduled 6 AM Central evidence is missing',gate['blockers'])
+
+    def test_manual_rejects_failed_latest_silver_even_with_old_success(self):
+        self.api.rows['silver'].insert(0,job('silver',14,status='Failed',jid='new-failed'))
+        with self.assertRaises(ControllerError):self.run_manual()
+        self.assertEqual(self.api.submissions,[])
+
+    def test_manual_requires_successful_silver_refresh_activity(self):
+        self.api.rows['silver']=self.api.rows['silver'][:1]
+        self.api.bad_marker='silver'
         with self.assertRaises(ControllerError):self.run_manual()
         self.assertEqual(self.api.submissions,[])
 
