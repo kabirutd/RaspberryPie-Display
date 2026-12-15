@@ -86,12 +86,15 @@ def prepare_delivery(payload, metadata, config):
     attachment_name = attachment_filename(title, metadata)
     archive = site + '/' + quote(filename)
     latest = site + '/power-bi-gallery-latest.html'
-    body = '<p>Hi,</p><p><strong>' + html.escape(title) + '</strong></p><p>The latest report images are ready.</p>'
+    body = '<p>Hi,</p><p><strong>' + html.escape(title) + '</strong></p><p>Your report snapshots are ready.</p>'
     if mode in ('link', 'both'):
-        body += '<p><a href="' + html.escape(archive, quote=True) + '">Open this report gallery</a></p>'
-        body += '<p><a href="' + html.escape(latest, quote=True) + '">Open the latest gallery</a> (updates with later runs).</p>'
+        body += '<p><a href="' + html.escape(archive, quote=True) + '">View the snapshot from this email</a><br>This link keeps the specific report snapshot sent in this email.</p>'
+        body += '<p><a href="' + html.escape(latest, quote=True) + '">View the latest published gallery</a><br>Bookmark this link for future updates. Reopen or refresh it after a newer gallery is published.</p>'
+        body += '<p>Both online links require approved SharePoint access. They may show the same images when this email is sent.</p>'
     if mode in ('attachment', 'both'):
-        body += '<p>The attached HTML contains ' + str(count) + ' images. Download it and open it in a browser to browse the slides offline.</p>'
+        body += '<p><strong>View offline:</strong> The attached HTML contains all ' + str(count) + ' report images. Save the attachment and open it in a browser on your computer. Local viewing needs no SharePoint access, Power BI sign-in, or internet connection. This saved copy does not update automatically.</p>'
+        if mode == 'both':
+            body += '<p>Downloading a file from SharePoint still requires access first; saving the email attachment does not use SharePoint.</p>'
     body += '<p>Batch: ' + html.escape(batch) + '. These are static report snapshots, not interactive Power BI reports.</p>'
     envelope = dict(personalizations=[dict(to=[dict(email=email)]) for email in to],
         subject=title,
@@ -102,11 +105,14 @@ def prepare_delivery(payload, metadata, config):
             disposition='attachment', content=base64.b64encode(compact).decode('ascii'))]
     if len(json.dumps(envelope).encode()) > int(config.get('maxMessageBytes', 20_000_000)):
         raise ValueError('Gallery email exceeds the configured message budget')
+    body_sha256 = hashlib.sha256(body.encode()).hexdigest()
     key = hashlib.sha256(json.dumps(dict(batchId=batch, htmlSha256=evidence['compactHtmlSha256'],
         recipients=to, mode=mode, archiveUrl=archive,
-        attachmentFilename=attachment_name if mode in ('attachment', 'both') else None), sort_keys=True).encode()).hexdigest()
+        attachmentFilename=attachment_name if mode in ('attachment', 'both') else None,
+        emailBodySha256=body_sha256), sort_keys=True).encode()).hexdigest()
     return compact, envelope, dict(deliveryKey=key, batchId=batch,
         attachmentSha256=evidence['compactHtmlSha256'], attachmentBytes=len(compact),
         attachmentFilename=attachment_name,
+        emailBodySha256=body_sha256,
         recipientCount=len(to), recipients=to, imageCount=count, galleryTitle=title, mode=mode,
         archiveUrl=archive, latestUrl=latest, compression=evidence)
