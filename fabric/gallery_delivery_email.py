@@ -8,9 +8,32 @@ import hashlib
 import html
 import json
 import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from urllib.parse import urlparse, quote
 
 from gallery_attachment import compact_gallery
+
+
+def attachment_filename(title, metadata):
+    """Name the download from the source snapshot, never the send/retry time."""
+    stamp = metadata.get('exportedAtUtc')
+    if stamp is None:
+        match = re.match(r'^(\d{8}T\d{6}Z)(?:-|$)', metadata['batchId'])
+        if not match:
+            raise ValueError('Attachment requires the snapshot export timestamp')
+        stamp = datetime.strptime(match[1], '%Y%m%dT%H%M%SZ').isoformat() + '+00:00'
+    try:
+        exported = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+        if exported.utcoffset() is None:
+            raise ValueError('Missing timezone')
+        central = exported.astimezone(ZoneInfo('America/Chicago'))
+    except (TypeError, AttributeError, ValueError) as exc:
+        raise ValueError('Invalid snapshot export timestamp') from exc
+    slug = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:160].rstrip('-')
+    if not slug:
+        raise ValueError('Attachment title requires a readable filename')
+    return slug + central.strftime('-%Y-%m-%d-%H%M%S.html')
 
 
 def recipients(config):
@@ -60,6 +83,7 @@ def prepare_delivery(payload, metadata, config):
     title = title.strip()
     compact, evidence = compact_gallery(payload, expected_count=count, max_base64_bytes=25_000_000)
     filename = 'power-bi-gallery-' + batch + '-' + metadata['htmlSha256'][:12] + '.html'
+    attachment_name = attachment_filename(title, metadata)
     archive = site + '/' + quote(filename)
     latest = site + '/power-bi-gallery-latest.html'
     body = '<p>Hi,</p><p><strong>' + html.escape(title) + '</strong></p><p>The latest report images are ready.</p>'
@@ -74,13 +98,15 @@ def prepare_delivery(payload, metadata, config):
         content=[dict(type='text/html', value=body)],
         **{'from': dict(email='FabricAlerts@vinsonprocess.com', name='Vinson Reports')})
     if mode in ('attachment', 'both'):
-        envelope['attachments'] = [dict(filename=filename, type='text/html',
+        envelope['attachments'] = [dict(filename=attachment_name, type='text/html',
             disposition='attachment', content=base64.b64encode(compact).decode('ascii'))]
     if len(json.dumps(envelope).encode()) > int(config.get('maxMessageBytes', 20_000_000)):
         raise ValueError('Gallery email exceeds the configured message budget')
     key = hashlib.sha256(json.dumps(dict(batchId=batch, htmlSha256=evidence['compactHtmlSha256'],
-        recipients=to, mode=mode, archiveUrl=archive), sort_keys=True).encode()).hexdigest()
+        recipients=to, mode=mode, archiveUrl=archive,
+        attachmentFilename=attachment_name if mode in ('attachment', 'both') else None), sort_keys=True).encode()).hexdigest()
     return compact, envelope, dict(deliveryKey=key, batchId=batch,
         attachmentSha256=evidence['compactHtmlSha256'], attachmentBytes=len(compact),
+        attachmentFilename=attachment_name,
         recipientCount=len(to), recipients=to, imageCount=count, galleryTitle=title, mode=mode,
         archiveUrl=archive, latestUrl=latest, compression=evidence)

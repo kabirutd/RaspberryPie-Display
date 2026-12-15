@@ -33,7 +33,8 @@ with tempfile.TemporaryDirectory() as folder:
 config=json.loads(notebookutils.fs.head(root+'/config/email.'+ENVIRONMENT+'.json',65536))
 gallery_data=json.loads(re.search(r'<script id="gallery-data" type="application/json">(.*?)</script>',payload.decode(),re.S).group(1))
 compact,body,evidence=prepare_delivery(payload,dict(batchId=BATCH_ID,htmlSha256=HTML_SHA256,
-    imageCount=len(gallery_data['slides']),galleryTitle=gallery_data.get('galleryTitle','Power BI Report Snapshots — Operations')),config)
+    imageCount=len(gallery_data['slides']),exportedAtUtc=gallery_data['generated'],
+    galleryTitle=gallery_data.get('galleryTitle','Power BI Report Snapshots — Operations')),config)
 checkpoint=root+'/config/mail-daily-'+evidence['deliveryKey']+'.json'
 enabled=SEND_ENABLED and config.get('enabled',False)
 if enabled and notebookutils.fs.exists(checkpoint):

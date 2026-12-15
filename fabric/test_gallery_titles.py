@@ -26,7 +26,7 @@ class GalleryTitleTests(unittest.TestCase):
             self.assertEqual(data['galleryTitle'],title)
             self.assertIn('<title>'+title+'</title>',page)
             self.assertIn('<h1>'+title+'</h1>',page)
-            payload=page.encode();meta=dict(batchId='batch',htmlSha256=hashlib.sha256(payload).hexdigest(),imageCount=1,galleryTitle=data['galleryTitle'])
+            payload=page.encode();meta=dict(batchId='batch',exportedAtUtc=data['generated'],htmlSha256=hashlib.sha256(payload).hexdigest(),imageCount=1,galleryTitle=data['galleryTitle'])
             _,body,evidence=prepare_delivery(payload,meta,self.config)
             self.assertEqual(body['subject'],title)
             self.assertEqual(evidence['galleryTitle'],title)
