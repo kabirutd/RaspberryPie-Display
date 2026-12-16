@@ -81,7 +81,7 @@ def freshness_label(manifest, allow_warning=False):
 
 def prepare(store, *, batch_id, source_environment, expected_count=6,
             slide_seconds=20, warning_hours=36, allow_warning=False, image_names=None,
-            gallery_title=DEFAULT_GALLERY_TITLE):
+            gallery_title=DEFAULT_GALLERY_TITLE, snapshot_profile=None):
     if not batch_id:
         raise ValueError("Supply the exact successful export batch ID")
     manifest, images = validate_batch(store, batch_id=batch_id,
@@ -97,7 +97,10 @@ def prepare(store, *, batch_id, source_environment, expected_count=6,
         if any(n.lower() not in by_name for n in image_names):
             raise ValueError('Selected gallery image is missing from the successful batch')
         images = [by_name[n.lower()] for n in image_names]
-    render_manifest = {**manifest, "freshness": {**manifest.get("freshness", {}),
+    if snapshot_profile is not None:
+        from snapshot_profiles import validate_embedded_profile
+        snapshot_profile = validate_embedded_profile(snapshot_profile, title=gallery_title)
+    render_manifest = {**manifest, 'snapshotProfile': snapshot_profile, "freshness": {**manifest.get("freshness", {}),
         "galleryExportDecision": manifest.get("freshnessValidation"), "galleryStatus": label}}
     page = render_gallery(render_manifest, images, slide_seconds=int(slide_seconds),
                           warning_hours=int(warning_hours), gallery_title=gallery_title)
@@ -114,7 +117,8 @@ def prepare(store, *, batch_id, source_environment, expected_count=6,
     return payload, dict(schemaVersion=1, status="Prepared", batchId=batch_id,
                         exportedAtUtc=stamp.isoformat(), dateCentral=central.date().isoformat(),
                         generatedCentral=central.isoformat(), sourceEnvironment=source_environment,
-                        imageCount=len(images), galleryTitle=gallery_title.strip(), htmlSha256=digest, htmlBytes=len(payload),
+                        imageCount=len(images), galleryTitle=gallery_title.strip(), snapshotProfile=snapshot_profile,
+                        htmlSha256=digest, htmlBytes=len(payload),
                         filename=name, freshnessStatus=label,
                         freshnessValidation=manifest.get("freshnessValidation"),
                         freshness=manifest.get("freshness", {}))

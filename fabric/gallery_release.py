@@ -13,6 +13,29 @@ STORAGE = {
 }
 
 
+def operations_lw_tx_profile(pipeline, *, environment):
+    """Activate the reviewed audience profile without changing targets or timers."""
+    from snapshot_profiles import OPERATIONS_LW_TX, profile_path
+    if environment not in STORAGE:
+        raise ValueError('Explicit snapshot environment required')
+    result = copy.deepcopy(pipeline)
+    parameters = result['properties']['parameters']
+    expected = STORAGE[environment]
+    for key, value in [('ENVIRONMENT', environment), ('OUTPUT_WORKSPACE_ID', expected['workspaceId']),
+                       ('OUTPUT_LAKEHOUSE_ID', expected['lakehouseId']),
+                       ('OUTPUT_FILES_PATH', expected['filesPath'])]:
+        if parameters[key]['defaultValue'] != value:
+            raise ValueError('Snapshot storage mapping mismatch: ' + key)
+    parameters['SNAPSHOT_PROFILE_PATH'] = dict(type='String', defaultValue=profile_path(environment))
+    parameters['GALLERY_TITLE']['defaultValue'] = OPERATIONS_LW_TX['displayStem']
+    generate = result['properties']['activities'][0]
+    if generate['name'] != 'Prepare_Or_Stage_Gallery':
+        raise ValueError('Unexpected gallery generation activity')
+    generate['typeProperties']['parameters']['SNAPSHOT_PROFILE_PATH'] = dict(type='string',
+        value=dict(type='Expression', value='@pipeline().parameters.SNAPSHOT_PROFILE_PATH'))
+    return result
+
+
 def daily_profile(tested, *, environment, notebook_id, cleanup_notebook_id=None, carousel_folder_path=None):
     """Use the existing private SharePoint pilot destinations intentionally.
 

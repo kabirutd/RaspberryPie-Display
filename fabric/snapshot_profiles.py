@@ -1,0 +1,44 @@
+"""Validated snapshot audience profiles; no credentials, I/O, or access grants."""
+import copy
+
+
+OPERATIONS_LW_TX = {
+    'schemaVersion': 1,
+    'profileId': 'operations-lw-tx',
+    'department': 'operations',
+    'location': {'code': 'lw', 'state': 'TX', 'plantId': '0020'},
+    'businessUnit': None,
+    'displayStem': 'PowerBI-Report-Snapshots-Operations-LW-TX',
+    'timezone': 'America/Chicago',
+    'scope': 'Lewisville audience; FC Service includes all plants; EPS unchanged',
+    'linksMode': 'preserve-operations',
+    'recoveryMinimumDays': 30,
+}
+
+
+def validate_profile(profile, *, environment):
+    """Phase-one compatibility profile. New targets require explicit review."""
+    if environment not in ('dev', 'prod') or not isinstance(profile, dict):
+        raise ValueError('Explicit snapshot profile environment required')
+    expected = dict(OPERATIONS_LW_TX, environment=environment)
+    if profile != expected:
+        raise ValueError('Snapshot profile differs from the approved Operations-LW-TX contract')
+    return copy.deepcopy(profile)
+
+
+def profile_path(environment):
+    if environment not in ('dev', 'prod'):
+        raise ValueError('Unknown snapshot environment')
+    return f'Files/TV-Display/gallery-automation-{environment}/config/profiles/operations-lw-tx.json'
+
+
+def public_profile(profile):
+    return {k: copy.deepcopy(profile[k]) for k in OPERATIONS_LW_TX}
+
+
+def validate_embedded_profile(profile, *, title):
+    if profile is None:
+        return None  # Existing archived HTML remains usable.
+    if profile != OPERATIONS_LW_TX or title != profile['displayStem']:
+        raise ValueError('Embedded snapshot profile/title mismatch')
+    return copy.deepcopy(profile)

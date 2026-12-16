@@ -81,6 +81,8 @@ def prepare_delivery(payload, metadata, config):
             or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in title)):
         raise ValueError('Gallery email title must be a short single line')
     title = title.strip()
+    from snapshot_profiles import validate_embedded_profile
+    profile = validate_embedded_profile(metadata.get('snapshotProfile'), title=title)
     compact, evidence = compact_gallery(payload, expected_count=count, max_base64_bytes=25_000_000)
     filename = 'power-bi-gallery-' + batch + '-' + metadata['htmlSha256'][:12] + '.html'
     attachment_name = attachment_filename(title, metadata)
@@ -114,5 +116,6 @@ def prepare_delivery(payload, metadata, config):
         attachmentSha256=evidence['compactHtmlSha256'], attachmentBytes=len(compact),
         attachmentFilename=attachment_name,
         emailBodySha256=body_sha256,
-        recipientCount=len(to), recipients=to, imageCount=count, galleryTitle=title, mode=mode,
+        recipientCount=len(to), recipients=to, imageCount=count, galleryTitle=title,
+        snapshotProfile=profile, mode=mode,
         archiveUrl=archive, latestUrl=latest, compression=evidence)
