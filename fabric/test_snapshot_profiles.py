@@ -11,6 +11,25 @@ from test_gallery_mail_sender import synthetic_gallery
 
 
 class SnapshotProfileTests(unittest.TestCase):
+    def test_deployment_mapping_preserves_targets_and_schedules(self):
+        from gallery_release import STORAGE, operations_lw_tx_profile
+        for env in ('dev', 'prod'):
+            storage = STORAGE[env]
+            values = dict(ENVIRONMENT=env, OUTPUT_WORKSPACE_ID=storage['workspaceId'],
+                          OUTPUT_LAKEHOUSE_ID=storage['lakehouseId'], OUTPUT_FILES_PATH=storage['filesPath'],
+                          GALLERY_TITLE='legacy', SHAREPOINT_HTML_FILENAME='power-bi-gallery-latest.html')
+            original = dict(properties=dict(parameters={k: dict(defaultValue=v) for k,v in values.items()},
+                activities=[dict(name='Prepare_Or_Stage_Gallery', typeProperties=dict(parameters={})),
+                            dict(name='Existing_Copy', target='unchanged')]), schedules=['preserve'])
+            mapped = operations_lw_tx_profile(original, environment=env)
+            self.assertEqual(mapped['schedules'], original['schedules'])
+            self.assertEqual(mapped['properties']['activities'][1], original['properties']['activities'][1])
+            self.assertEqual(mapped['properties']['parameters']['SHAREPOINT_HTML_FILENAME'],
+                             original['properties']['parameters']['SHAREPOINT_HTML_FILENAME'])
+            self.assertNotIn('SNAPSHOT_PROFILE_PATH', original['properties']['parameters'])
+            with self.assertRaises(ValueError):
+                operations_lw_tx_profile(original, environment='prod' if env=='dev' else 'dev')
+
     def test_environment_mapping_and_tampering(self):
         for env in ('dev', 'prod'):
             profile = dict(OPERATIONS_LW_TX, environment=env)
