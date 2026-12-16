@@ -37,6 +37,7 @@ from zoneinfo import ZoneInfo
 from gallery_email import prepare_email
 from gallery_sendgrid import attachment_plan, transport_part
 from gallery_attachment import compact_gallery
+from gallery_filenames import archive_filename
 
 def location(workspace, lakehouse, path):
     uuid.UUID(workspace)
@@ -168,7 +169,7 @@ if boolean(STAGE_LOSSLESS_HTML):
             raise RuntimeError('Lossless HTML hash mismatch')
     lossless_reference = dict(losslessHtmlPath=OUTPUT_FILES_PATH.removeprefix('Files/') + '/' + result['batchId'] + '/' + lossless_hash,
         losslessHtmlSha256=lossless_hash, losslessHtmlBytes=len(lossless_payload),
-        losslessArchiveFilename='power-bi-gallery-' + result['batchId'] + '-' + result['htmlSha256'][:12] + '.html',
+        losslessArchiveFilename=archive_filename(result),
         losslessLatestFilename=SHAREPOINT_HTML_FILENAME)
     notebookutils.fs.put(lossless_destination + '/lossless-staged.json',
         json.dumps(dict(batchId=result['batchId'], **lossless_reference, compression=lossless_evidence)),True)
@@ -249,7 +250,7 @@ def notebook():
         "Live upload requires approved mappings/authentication and can publish in Site Pages. It does not accept a page or switch Latest.\n"]),
         code("".join(f"{k} = {v!r}\n" for k, v in DEFAULTS.items()), {"tags": ["parameters"]})]
     modules = "import sys, types, json, hashlib\n"
-    for name in ("snapshot_profiles", "image_gallery", "sharepoint_gallery", "gallery_email", "gallery_sendgrid", "gallery_attachment"):
+    for name in ("snapshot_profiles", "gallery_filenames", "image_gallery", "sharepoint_gallery", "gallery_email", "gallery_sendgrid", "gallery_attachment"):
         source = (HERE / (name + ".py")).read_text(encoding="utf-8")
         modules += (f"module = types.ModuleType({name!r})\n"
                     f"sys.modules[{name!r}] = module\n"

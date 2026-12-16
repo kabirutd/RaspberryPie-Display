@@ -4,7 +4,8 @@ import json
 import re
 import unittest
 
-from snapshot_profiles import OPERATIONS_LW_TX, validate_profile, profile_path
+from snapshot_profiles import OPERATIONS_LW_TX, LEGACY_OPERATIONS_LW_TX, validate_profile, profile_path
+from gallery_filenames import archive_filename
 from image_gallery import render_gallery
 from gallery_delivery_email import prepare_delivery
 from test_gallery_mail_sender import synthetic_gallery
@@ -60,7 +61,8 @@ class SnapshotProfileTests(unittest.TestCase):
         self.assertEqual(envelope['subject'], title)
         self.assertEqual(evidence['attachmentFilename'],
                          'powerbi-report-snapshots-operations-lw-tx-2026-12-15-081530.html')
-        self.assertTrue(evidence['archiveUrl'].split('/')[-1].startswith('power-bi-gallery-'))
+        self.assertEqual(evidence['archiveUrl'].split('/')[-1], archive_filename(metadata))
+        self.assertTrue(evidence['archiveUrl'].split('/')[-1].startswith(title + '_2026-12-15_081530_'))
         self.assertTrue(evidence['latestUrl'].endswith('/power-bi-gallery-latest.html'))
         with self.assertRaises(ValueError):
             prepare_delivery(payload, dict(metadata, galleryTitle='Finance'), config)
