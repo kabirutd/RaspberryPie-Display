@@ -20,7 +20,7 @@
     <a href="morning-manual-runbook.html">Current production recovery</a>
   </nav>
 </header>
-<main>
+<main><article id="dec15-current-status"><h2>December 15: live delivery and schedule check</h2><p>The live manual production chain passed: six images deployed to Operations for Pi02 at 20 seconds each, SharePoint published the same batch, and the email arrived. <a href="production-schedule-verification.html#successful-live-run">Verified results and the Central/UTC date boundary</a>.</p><p><strong>Current schedule mismatch:</strong> the December 15, 6:26 PM Central audit found the 7:15 AM controller enabled but its morning job failed. Standalone CRM Gold (6:50), TV (7:15), and Gallery (7:50) timers are enabled again; scheduled TV and Gallery completed that morning. The earlier controller-only schedule notes below describe the accepted release, not the current live state. No timers were changed in this audit. <a href="production-schedule-verification.html">Full audit, limits, and reconciliation plan</a>.</p><p><a href="snapshot-naming-expansion-plan.html">Proposed names and profiles for Lewisville, Longview, departments, and business units</a>. These are planning changes; existing live names and links are preserved.</p></article>
   <article id="status">
     <h2>Promoted and verified in production</h2>
     <div class="note attention">The final dev run passed, and the frozen controller and manual launcher are now published and verified in production. Isolated production acceptance passed. Dev remains unscheduled. Production keeps its 7:15 AM Central controller schedule; the competing standalone Gallery timer is disabled.</div>
