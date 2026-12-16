@@ -34,7 +34,8 @@ config=json.loads(notebookutils.fs.head(root+'/config/email.'+ENVIRONMENT+'.json
 gallery_data=json.loads(re.search(r'<script id="gallery-data" type="application/json">(.*?)</script>',payload.decode(),re.S).group(1))
 compact,body,evidence=prepare_delivery(payload,dict(batchId=BATCH_ID,htmlSha256=HTML_SHA256,
     imageCount=len(gallery_data['slides']),exportedAtUtc=gallery_data['generated'],
-    galleryTitle=gallery_data.get('galleryTitle','Power BI Report Snapshots — Operations')),config)
+    galleryTitle=gallery_data.get('galleryTitle','Power BI Report Snapshots — Operations'),
+    snapshotProfile=gallery_data.get('snapshotProfile')),config)
 checkpoint=root+'/config/mail-daily-'+evidence['deliveryKey']+'.json'
 enabled=SEND_ENABLED and config.get('enabled',False)
 if enabled and notebookutils.fs.exists(checkpoint):
@@ -69,7 +70,7 @@ def notebook():
         return dict(cell_type='code', metadata=metadata or {}, execution_count=None,
                     outputs=[], source=source.splitlines(keepends=True))
     modules = 'import sys,types\n'
-    for name in ('gallery_attachment', 'gallery_sendgrid', 'gallery_mail_sender', 'gallery_delivery_email'):
+    for name in ('snapshot_profiles', 'gallery_attachment', 'gallery_sendgrid', 'gallery_mail_sender', 'gallery_delivery_email'):
         source = (HERE / (name + '.py')).read_text(encoding='utf-8')
         modules += f'module=types.ModuleType({name!r})\nsys.modules[{name!r}]=module\nexec(compile({source!r},{name+".py"!r},"exec"),module.__dict__)\n'
     return dict(nbformat=4,nbformat_minor=5,metadata=dict(

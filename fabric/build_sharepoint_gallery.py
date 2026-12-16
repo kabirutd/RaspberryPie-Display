@@ -13,6 +13,7 @@ DEFAULTS = {
     "EXPECTED_IMAGE_COUNT": 0, "SLIDE_SECONDS": 20,
     "GALLERY_IMAGES_JSON": "null",
     "GALLERY_TITLE": "Power BI Report Snapshots — Operations",
+    "SNAPSHOT_PROFILE_PATH": "",
     "WARNING_HOURS": 36, "ALLOW_WARNING_BATCH": False,
     "DRY_RUN": True, "WRITE_OUTPUT": False,
     "TARGET_CONFIG_JSON": "{}", "AUTH_MODE": "disabled",
@@ -50,6 +51,17 @@ if OUTPUT_FILES_PATH != 'Files/TV-Display/gallery-automation-' + ENVIRONMENT:
     raise ValueError('Writes must stay inside the isolated gallery environment root')
 source = location(SOURCE_WORKSPACE_ID, SOURCE_LAKEHOUSE_ID, SOURCE_FILES_PATH)
 output = location(OUTPUT_WORKSPACE_ID, OUTPUT_LAKEHOUSE_ID, OUTPUT_FILES_PATH)
+
+snapshot_profile = None
+if SNAPSHOT_PROFILE_PATH:
+    from snapshot_profiles import validate_profile, profile_path, public_profile
+    if SNAPSHOT_PROFILE_PATH != profile_path(ENVIRONMENT):
+        raise ValueError('Snapshot profile must use its approved environment path')
+    profile = validate_profile(json.loads(notebookutils.fs.head(
+        location(OUTPUT_WORKSPACE_ID, OUTPUT_LAKEHOUSE_ID, SNAPSHOT_PROFILE_PATH), 65536)),
+        environment=ENVIRONMENT)
+    snapshot_profile = public_profile(profile)
+    GALLERY_TITLE = profile['displayStem']
 dry_run, write_output = boolean(DRY_RUN), boolean(WRITE_OUTPUT)
 if boolean(EMAIL_SENDING_ENABLED):
     raise ValueError('Email sending is locked off in this release; no approved sender transport/checkpoint binding')
@@ -87,7 +99,8 @@ if not resolved_batch and boolean(RESOLVE_LATEST_BATCH):
 payload, result = prepare(reader, batch_id=resolved_batch,
     source_environment=SOURCE_ENVIRONMENT, expected_count=int(EXPECTED_IMAGE_COUNT),
     slide_seconds=int(SLIDE_SECONDS), warning_hours=int(WARNING_HOURS),
-    allow_warning=ALLOW_WARNING_BATCH, image_names=selection, gallery_title=GALLERY_TITLE)
+    allow_warning=ALLOW_WARNING_BATCH, image_names=selection, gallery_title=GALLERY_TITLE,
+    snapshot_profile=snapshot_profile)
 if boolean(RETURN_EMAIL_PAYLOAD):
     payload, compression = compact_gallery(payload, expected_count=result['imageCount'])
     previous_hash = result['htmlSha256']
@@ -236,7 +249,7 @@ def notebook():
         "Live upload requires approved mappings/authentication and can publish in Site Pages. It does not accept a page or switch Latest.\n"]),
         code("".join(f"{k} = {v!r}\n" for k, v in DEFAULTS.items()), {"tags": ["parameters"]})]
     modules = "import sys, types, json, hashlib\n"
-    for name in ("image_gallery", "sharepoint_gallery", "gallery_email", "gallery_sendgrid", "gallery_attachment"):
+    for name in ("snapshot_profiles", "image_gallery", "sharepoint_gallery", "gallery_email", "gallery_sendgrid", "gallery_attachment"):
         source = (HERE / (name + ".py")).read_text(encoding="utf-8")
         modules += (f"module = types.ModuleType({name!r})\n"
                     f"sys.modules[{name!r}] = module\n"
