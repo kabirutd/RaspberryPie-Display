@@ -31,7 +31,7 @@ import re
 import uuid
 from pathlib import Path
 import notebookutils
-from sharepoint_gallery import prepare, boolean, GraphStage, validate_target, resolve_latest_batch
+from sharepoint_gallery import prepare, boolean, GraphStage, validate_target, resolve_latest_batch, parse_image_selection
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from gallery_email import prepare_email
@@ -93,7 +93,7 @@ class BatchReader:
 reader = BatchReader()
 business_date = datetime.now(timezone.utc).astimezone(ZoneInfo('America/Chicago')).date().isoformat()
 resolved_batch = BATCH_ID
-selection = json.loads(GALLERY_IMAGES_JSON)
+selection = parse_image_selection(GALLERY_IMAGES_JSON)
 if not resolved_batch and boolean(RESOLVE_LATEST_BATCH):
     resolved_batch = resolve_latest_batch(reader, business_date=business_date,
         wait_seconds=int(SOURCE_WAIT_SECONDS), poll_seconds=int(SOURCE_POLL_SECONDS))
@@ -270,6 +270,8 @@ def pipeline():
         "value": {"type": "Expression", "value": (
             "@string(pipeline().parameters." + k + ")" if k.endswith("_JSON")
             else "@pipeline().parameters." + k)}} for k in DEFAULTS}
+    from gallery_manifest_pipeline import SELECTION_EXPRESSION
+    notebook_params['GALLERY_IMAGES_JSON']['value']['value'] = SELECTION_EXPRESSION
     activity = dict(name="Prepare_Or_Stage_Gallery", type="TridentNotebook", dependsOn=[],
         policy=dict(timeout="0.00:20:00", retry=0, secureInput=True, secureOutput=True),
         typeProperties=dict(notebookId="__GALLERY_NOTEBOOK_ID__", workspaceId="__GALLERY_WORKSPACE_ID__",
