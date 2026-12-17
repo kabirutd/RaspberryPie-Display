@@ -4,6 +4,20 @@ No credentials, network requests, deletes, or changes to the TV producer.
 """
 import copy
 
+SELECTION_EXPRESSION = "@if(equals(pipeline().parameters.GALLERY_IMAGES_JSON, null), 'null', string(pipeline().parameters.GALLERY_IMAGES_JSON))"
+
+
+def normalize_selection_parameter(pipeline):
+    """Serialize null/arrays before the notebook service checks String inputs."""
+    result = copy.deepcopy(pipeline)
+    matches = [a for a in result['properties']['activities']
+               if a['name'] == 'Prepare_Or_Stage_Gallery']
+    if len(matches) != 1:
+        raise ValueError('Expected one gallery preparation activity')
+    matches[0]['typeProperties']['parameters']['GALLERY_IMAGES_JSON'] = dict(
+        type='string', value=dict(type='Expression', value=SELECTION_EXPRESSION))
+    return result
+
 
 def manifest_pipeline(pipeline):
     result = copy.deepcopy(pipeline)
@@ -14,7 +28,7 @@ def manifest_pipeline(pipeline):
     if loops:
         if len(loops) != 1 or copies:
             raise ValueError('Mixed fixed and dynamic image contract')
-        return result
+        return normalize_selection_parameter(result)
     if not copies or activities[0]['name'] != 'Prepare_Or_Stage_Gallery':
         raise ValueError('Expected tested gallery publication flow')
     upload = copy.deepcopy(copies[0])
@@ -39,7 +53,5 @@ def manifest_pipeline(pipeline):
     props['parameters']['EXPECTED_IMAGE_COUNT']['defaultValue'] = 0
     props['parameters']['GALLERY_IMAGES_JSON'] = dict(type='String', defaultValue='null')
     props['parameters']['CAROUSEL_FOLDER_PATH'] = dict(type='String', defaultValue='Power BI Gallery Dev')
-    remaining[0]['typeProperties']['parameters']['GALLERY_IMAGES_JSON'] = dict(type='string',
-        value=dict(type='Expression', value='@pipeline().parameters.GALLERY_IMAGES_JSON'))
     props['description'] = 'Manifest-driven gallery publication. One validated completed batch; ForEach copies selected PNGs before dated/latest HTML. TV producer unchanged.'
-    return result
+    return normalize_selection_parameter(result)

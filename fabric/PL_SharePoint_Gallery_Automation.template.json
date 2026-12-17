@@ -353,7 +353,7 @@
               "type": "string",
               "value": {
                 "type": "Expression",
-                "value": "@pipeline().parameters.GALLERY_IMAGES_JSON"
+                "value": "@if(equals(pipeline().parameters.GALLERY_IMAGES_JSON, null), 'null', string(pipeline().parameters.GALLERY_IMAGES_JSON))"
               }
             }
           }

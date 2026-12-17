@@ -19,6 +19,28 @@ from image_gallery import render_gallery, validate_batch, DEFAULT_GALLERY_TITLE
 CENTRAL = ZoneInfo("America/Chicago")
 
 
+def parse_image_selection(value):
+    """Normalize Fabric null/array values and JSON text, including quoted text.
+
+    Null means all verified manifest images. Invalid or empty selections fail
+    rather than silently expanding a requested subset to every image.
+    """
+    for _ in range(2):
+        if not isinstance(value, str):
+            break
+        try:
+            value = json.loads(value)
+        except (ValueError, TypeError) as exc:
+            raise ValueError('GALLERY_IMAGES_JSON must be null or a JSON image-name array') from exc
+    if value is None:
+        return None
+    if (not isinstance(value, list) or not 1 <= len(value) <= 200
+            or any(not isinstance(name, str) or not name for name in value)
+            or len({name.lower() for name in value}) != len(value)):
+        raise ValueError('GALLERY_IMAGES_JSON must be null or a nonempty unique image-name array')
+    return list(value)
+
+
 def resolve_latest_batch(store, *, business_date, wait_seconds=0, poll_seconds=30,
                          sleep=time.sleep, monotonic=time.monotonic):
     """Freeze the producer's completed pointer once; never list/sort run folders.
