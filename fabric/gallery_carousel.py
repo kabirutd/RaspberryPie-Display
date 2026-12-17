@@ -81,4 +81,6 @@ def wire_carousel(pipeline, *, connection_id, workspace_id, lakehouse_id,
                     ENVIRONMENT=dict(type='string', value=dict(type='Expression',
                         value='@pipeline().parameters.ENVIRONMENT')))
     result['properties']['activities'] = [generate, *uploads, email]
-    return manifest_pipeline(result)
+    from gallery_latest_pipeline import with_latest_compatibility
+    wired = manifest_pipeline(result)
+    return with_latest_compatibility(wired) if include_lossless_html else wired

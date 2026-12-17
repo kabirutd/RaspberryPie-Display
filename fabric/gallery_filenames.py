@@ -1,4 +1,4 @@
-"""Shared immutable SharePoint archive names; no I/O or publication side effects."""
+"""Shared SharePoint snapshot and latest names; no I/O or publication side effects."""
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -37,3 +37,33 @@ def archive_filename(metadata):
     # Export time distinguishes daily reruns; content distinguishes a new layout or
     # image selection rendered from the very same export, including DST repeats.
     return stem + central.strftime('_%Y-%m-%d_%H%M%S_') + digest[:12] + '.html'
+
+
+LEGACY_LATEST_FILENAME = 'power-bi-gallery-latest.html'
+
+
+def latest_filename(metadata):
+    """Stable profile bookmark; old/unprofiled snapshots retain the legacy URL."""
+    profile = validate_embedded_profile(metadata.get('snapshotProfile'),
+                                        title=metadata.get('galleryTitle', ''))
+    if profile is None or profile['schemaVersion'] == 1:
+        return LEGACY_LATEST_FILENAME
+    stem = profile['displayStem']
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,159}', stem):
+        raise ValueError('Profile requires a safe latest filename stem')
+    return stem + '_Latest.html'
+
+
+def publication_latest_filenames(metadata, compatibility_filename):
+    """Keep explicit non-production aliases isolated from the normal bookmarks.
+
+    SHAREPOINT_HTML_FILENAME remains the existing compatibility destination.
+    A validation alias produces a second validation-only primary filename.
+    """
+    if not isinstance(compatibility_filename, str) or not re.fullmatch(
+            r'power-bi-gallery-[A-Za-z0-9_-]{1,120}\.html', compatibility_filename):
+        raise ValueError('Invalid compatibility/validation HTML filename')
+    primary = latest_filename(metadata)
+    if compatibility_filename != LEGACY_LATEST_FILENAME:
+        primary = compatibility_filename[:-5] + '-profile-Latest.html'
+    return primary, compatibility_filename

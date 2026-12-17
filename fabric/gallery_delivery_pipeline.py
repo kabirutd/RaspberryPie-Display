@@ -11,7 +11,7 @@ def with_delivery(published, *, workspace_id, sender_notebook_id, secret_activit
     if send_parameter not in ('SEND_EMAIL_TEST', 'SEND_GALLERY_EMAIL'):
         raise ValueError('Unknown gallery email control')
     after = actions[-1]['name']
-    if after not in ('Upload_Lossless_HTML_Latest', 'Commit_Carousel_Cleanup') or not any(a['name'] in ('Upload_Carousel_Images', 'Upload_Carousel_Image_1') for a in actions):
+    if after not in ('Upload_Lossless_HTML_Latest', 'Upload_Lossless_HTML_Legacy_Latest', 'Commit_Carousel_Cleanup') or not any(a['name'] in ('Upload_Carousel_Images', 'Upload_Carousel_Image_1') for a in actions):
         raise ValueError('Email must follow the complete gallery publication flow')
     key = copy.deepcopy(secret_activity)
     if key.get('name') != 'GetSendGridKey' or key.get('type') != 'WebActivity':

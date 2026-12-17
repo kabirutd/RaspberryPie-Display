@@ -63,7 +63,7 @@ class SnapshotProfileTests(unittest.TestCase):
                          'powerbi-report-snapshots-operations-lw-tx-2026-12-15-081530.html')
         self.assertEqual(evidence['archiveUrl'].split('/')[-1], archive_filename(metadata))
         self.assertTrue(evidence['archiveUrl'].split('/')[-1].startswith(title + '_2026-12-15_081530_'))
-        self.assertTrue(evidence['latestUrl'].endswith('/power-bi-gallery-latest.html'))
+        self.assertTrue(evidence['latestUrl'].endswith('/' + OPERATIONS_LW_TX['displayStem'] + '_Latest.html'))
         with self.assertRaises(ValueError):
             prepare_delivery(payload, dict(metadata, galleryTitle='Finance'), config)
         self.assertIn('FC Service includes all plants', data['snapshotProfile']['scope'])

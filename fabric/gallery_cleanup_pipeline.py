@@ -63,9 +63,12 @@ def with_carousel_cleanup(pipeline, *, workspace_id, notebook_id):
         helper('Commit_Carousel_Cleanup','commit','Read_Carousel_Inventory_After')]
     # Fabric rejects ForEach under IfCondition. Keep loops at the top level;
     # disabled helpers return empty candidate lists without reading policy/state.
-    sequence[0]['dependsOn']=depends('Upload_Lossless_HTML_Latest')
-    for action in actions[4:]:
+    from gallery_latest_pipeline import COMPATIBILITY
+    boundary = 5 if len(names) > 4 and names[4] == COMPATIBILITY else 4
+    publication_end = names[boundary - 1]
+    sequence[0]['dependsOn']=depends(publication_end)
+    for action in actions[boundary:]:
         for dependency in action.get('dependsOn',[]):
-            if dependency['activity']=='Upload_Lossless_HTML_Latest':dependency['activity']='Commit_Carousel_Cleanup'
-    props['activities']=[*actions[:4],*sequence,*actions[4:]]
+            if dependency['activity']==publication_end:dependency['activity']='Commit_Carousel_Cleanup'
+    props['activities']=[*actions[:boundary],*sequence,*actions[boundary:]]
     return result
