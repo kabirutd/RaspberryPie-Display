@@ -70,7 +70,7 @@ def notebook():
         return dict(cell_type='code', metadata=metadata or {}, execution_count=None,
                     outputs=[], source=source.splitlines(keepends=True))
     modules = 'import sys,types\n'
-    for name in ('snapshot_profiles', 'gallery_attachment', 'gallery_sendgrid', 'gallery_mail_sender', 'gallery_delivery_email'):
+    for name in ('snapshot_profiles', 'gallery_filenames', 'gallery_attachment', 'gallery_sendgrid', 'gallery_mail_sender', 'gallery_delivery_email'):
         source = (HERE / (name + '.py')).read_text(encoding='utf-8')
         modules += f'module=types.ModuleType({name!r})\nsys.modules[{name!r}]=module\nexec(compile({source!r},{name+".py"!r},"exec"),module.__dict__)\n'
     return dict(nbformat=4,nbformat_minor=5,metadata=dict(

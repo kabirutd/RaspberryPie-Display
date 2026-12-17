@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from urllib.parse import urlparse, quote
 
 from gallery_attachment import compact_gallery
+from gallery_filenames import archive_filename
 
 
 def attachment_filename(title, metadata):
@@ -84,7 +85,7 @@ def prepare_delivery(payload, metadata, config):
     from snapshot_profiles import validate_embedded_profile
     profile = validate_embedded_profile(metadata.get('snapshotProfile'), title=title)
     compact, evidence = compact_gallery(payload, expected_count=count, max_base64_bytes=25_000_000)
-    filename = 'power-bi-gallery-' + batch + '-' + metadata['htmlSha256'][:12] + '.html'
+    filename = archive_filename(metadata)
     attachment_name = attachment_filename(title, metadata)
     archive = site + '/' + quote(filename)
     latest = site + '/power-bi-gallery-latest.html'

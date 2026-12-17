@@ -114,6 +114,12 @@ def prepare(store, *, batch_id, source_environment, expected_count=6,
     central = stamp.astimezone(CENTRAL)
     digest = hashlib.sha256(payload).hexdigest()
     name = f"power-bi-{central:%Y-%m-%d-%H%M%S}-{batch_id}-{digest[:12]}.html"
+    if snapshot_profile is not None and snapshot_profile['schemaVersion'] == 2:
+        from gallery_filenames import archive_filename
+        name = archive_filename(dict(batchId=batch_id, htmlSha256=digest,
+                                    exportedAtUtc=stamp.isoformat(),
+                                    galleryTitle=gallery_title.strip(),
+                                    snapshotProfile=snapshot_profile))
     return payload, dict(schemaVersion=1, status="Prepared", batchId=batch_id,
                         exportedAtUtc=stamp.isoformat(), dateCentral=central.date().isoformat(),
                         generatedCentral=central.isoformat(), sourceEnvironment=source_environment,
