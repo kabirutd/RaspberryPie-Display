@@ -37,7 +37,7 @@ from zoneinfo import ZoneInfo
 from gallery_email import prepare_email
 from gallery_sendgrid import attachment_plan, transport_part
 from gallery_attachment import compact_gallery
-from gallery_filenames import archive_filename
+from gallery_filenames import archive_filename, publication_latest_filenames
 
 def location(workspace, lakehouse, path):
     uuid.UUID(workspace)
@@ -167,10 +167,12 @@ if boolean(STAGE_LOSSLESS_HTML):
             raise RuntimeError('Lossless HTML read-back failed')
         if hashlib.sha256(checked.read_bytes()).hexdigest() != lossless_hash:
             raise RuntimeError('Lossless HTML hash mismatch')
+    primary_latest, legacy_latest = publication_latest_filenames(result, SHAREPOINT_HTML_FILENAME)
     lossless_reference = dict(losslessHtmlPath=OUTPUT_FILES_PATH.removeprefix('Files/') + '/' + result['batchId'] + '/' + lossless_hash,
         losslessHtmlSha256=lossless_hash, losslessHtmlBytes=len(lossless_payload),
         losslessArchiveFilename=archive_filename(result),
-        losslessLatestFilename=SHAREPOINT_HTML_FILENAME)
+        losslessLatestFilename=primary_latest,
+        losslessLegacyLatestFilename=legacy_latest)
     notebookutils.fs.put(lossless_destination + '/lossless-staged.json',
         json.dumps(dict(batchId=result['batchId'], **lossless_reference, compression=lossless_evidence)),True)
 email_preview = None

@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from urllib.parse import urlparse, quote
 
 from gallery_attachment import compact_gallery
-from gallery_filenames import archive_filename
+from gallery_filenames import archive_filename, latest_filename
 
 
 def attachment_filename(title, metadata):
@@ -88,7 +88,7 @@ def prepare_delivery(payload, metadata, config):
     filename = archive_filename(metadata)
     attachment_name = attachment_filename(title, metadata)
     archive = site + '/' + quote(filename)
-    latest = site + '/power-bi-gallery-latest.html'
+    latest = site + '/' + quote(latest_filename(metadata))
     body = '<p>Hi,</p><p><strong>' + html.escape(title) + '</strong></p><p>Your report snapshots are ready.</p>'
     if mode in ('link', 'both'):
         body += '<p><a href="' + html.escape(archive, quote=True) + '">View the snapshot from this email</a><br>This link keeps the specific report snapshot sent in this email.</p>'

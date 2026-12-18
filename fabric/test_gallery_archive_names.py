@@ -63,7 +63,7 @@ class ArchiveNameTests(unittest.TestCase):
         _, _, evidence = prepare_delivery(page, meta, config)
         self.assertEqual(meta['filename'], archive_filename(meta))
         self.assertEqual(evidence['archiveUrl'].rsplit('/', 1)[1], meta['filename'])
-        self.assertEqual(evidence['latestUrl'], config['sitePagesUrl'] + '/power-bi-gallery-latest.html')
+        self.assertEqual(evidence['latestUrl'], config['sitePagesUrl'] + '/' + OPERATIONS_LW_TX['displayStem'] + '_Latest.html')
         self.assertEqual(evidence['attachmentFilename'],
                          'powerbi-report-snapshots-operations-lw-tx-2026-01-01-203000.html')
 
