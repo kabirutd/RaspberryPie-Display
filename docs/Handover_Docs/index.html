@@ -1,0 +1,1585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TV display and piSignage handover</title>
+<link rel="stylesheet" href="../docs.css">
+<style>
+article{overflow-wrap:anywhere;scroll-margin-top:1rem}
+article h2:first-of-type{margin-top:.4rem}
+article .eyebrow{color:var(--accent)}
+pre{white-space:pre-wrap}
+table{font-size:.92em;border-collapse:collapse;width:100%}
+th,td{padding:.6rem;border:1px solid var(--line);vertical-align:top;text-align:left}
+th{background:var(--bg)}
+.tables{overflow:auto}
+blockquote{border-left:4px solid var(--accent);padding-left:1rem;margin-left:0;color:var(--muted)}
+@media(max-width:700px){main,article{padding:12px}table{min-width:34rem}}
+@media print{article{break-before:page;border:0}nav,.back{display:none}}
+</style>
+</head>
+<body>
+<header><div class="eyebrow">Operations guide</div><h1>TV display and piSignage</h1>
+<nav aria-label="Quick links"><a href="../index.html">Documentation home</a><a href="#runbook">Runbook</a><a href="#operations">Troubleshooting</a><a href="#evidence">Evidence</a></nav></header>
+<main>
+<article id="contents">
+<div class="eyebrow">01 / 09</div>
+<h2>TV Display and piSignage handover</h2>
+<blockquote>
+<p>Based on the local repository and dated release records. See the <a href="#evidence">evidence register</a> for the inspected revision and verification limits. Current live state is <strong>[NOT VERIFIED]</strong>.</p>
+</blockquote>
+<p>Start with <a href="#runbook">the main runbook</a>. These instructions describe future operator actions. None were executed during this documentation scan.</p>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Module</th>
+<th>What it answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#architecture">Architecture and orchestration</a></td>
+<td>Entry points, child pipelines, exact batch handoff and failure alerts</td>
+</tr>
+<tr>
+<td><a href="#parameters">Parameters and environment mappings</a></td>
+<td>Complete source parameter inventory, defaults, mappings and identity dependencies</td>
+</tr>
+<tr>
+<td><a href="#freshness">Export and freshness</a></td>
+<td>Report selection, API contracts, manifests, date checks, overrides and retries</td>
+</tr>
+<tr>
+<td><a href="#deployment">piSignage deployment</a></td>
+<td>Authentication, endpoints, checkpoints, targeting and cleanup</td>
+</tr>
+<tr>
+<td><a href="#player">Player and hardware</a></td>
+<td>Playback, offline cache, TV_OFF and unverified device settings</td>
+</tr>
+<tr>
+<td><a href="#operations">Operations and troubleshooting</a></td>
+<td>Manual runs, changes, recovery and escalation</td>
+</tr>
+<tr>
+<td><a href="#evidence">Evidence and open questions</a></td>
+<td>Source hashes, historical evidence, gaps and verification checklist</td>
+</tr>
+</tbody>
+</table></div>
+<p>The public guide uses placeholders for accounts, addresses, deployment identifiers and target names. Resolve them using the approved environment configuration before any operation.</p>
+<p class="back"><a href="#contents">Contents</a> · <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/docs/Handover_Docs/README.md">Markdown on GitHub</a></p>
+</article>
+<article id="runbook">
+<div class="eyebrow">02 / 09</div>
+<h2>TV Display and piSignage API automation: end-to-end runbook</h2>
+<blockquote>
+<p>Public edition. Target names, account values and recipient labels are examples. Use the approved configuration for actual values and activity names.</p>
+</blockquote>
+<blockquote>
+<p>Based on the local repository and dated release records. See the <a href="#evidence">evidence register</a> for the inspected revision and verification limits. Current live state is <strong>[NOT VERIFIED]</strong>.</p>
+</blockquote>
+<h3>Operating model</h3>
+<p>Fabric exports configured Power BI pages into a complete, validated PNG batch in OneLake. The TV pipeline passes that exact batch to <code>NB_PiSignage_Deploy</code>. Delivery verifies the report/page mapping, hashes, source age, freshness evidence and approved group membership, then uploads timestamped PNG assets, updates the playlist, and requests group deployment. The player must download the assets and enter its playback window before screen playback is established.</p>
+<p>Using illustrative names, the reviewed target profile specifies production playlist <strong>Example-Operations</strong>, group <strong>Example-Group</strong>, and player <strong>ExamplePlayer</strong>. Dev uses the separate <strong>Example-Staging</strong> playlist, which must be unassigned when staging. The historical acceptance runs used six PNGs. The image count is configurable. See <a href="#parameters">source mappings</a>.</p>
+<h3>Read this before running anything</h3>
+<ol>
+<li>Confirm workspace, intended output root, exact batch and target profile. Never identify the latest batch by folder modification time.</li>
+<li>Inspect live schedules and active jobs in Fabric. The controller requires standalone Gold, TV and Gallery timers to be off. Older docs record those timers being re-enabled. Do not launch a competing controller or silently disable timers.</li>
+<li>Keep dev unscheduled and test in an isolated validation folder. A dev report may still use a production model. A model refresh in dev can therefore refresh production data.</li>
+<li>A piSignage dry run authenticates and can trigger OTP. It also writes a OneLake result. It is not the same as a read-only documentation scan.</li>
+<li>Live delivery and cleanup are separate risks. Keep cleanup off during a delivery-only recovery until its history is reviewed.</li>
+<li>A failure after a playlist write can leave a changed playlist. There is no blanket automatic rollback guarantee. Inspect the journal before retrying.</li>
+</ol>
+<h3>Where to start</h3>
+<ul>
+<li><strong>Whole chain:</strong> <code>PL_CRM_Morning_Readiness_Manual</code> is the documented manual launcher for <code>NB_CRM_Morning_Readiness</code>. Preview with <code>EXECUTE=false</code>. Execute only after resolving blockers. <a href="#operations">Detailed procedure</a>.</li>
+<li><strong>Images only:</strong> manually run the actual dev export pipeline with <code>mode=export</code>, isolated <code>output_files_path</code>, and <code>pisignage_enabled=false</code>. <a href="#operations">Acceptance parameters</a>.</li>
+<li><strong>Delivery only:</strong> use the actual deployment notebook with an explicit accepted <code>RUN_ID</code> and matching pipeline provenance. Start with Boolean <code>DRY_RUN=True</code>. <a href="#deployment">Deployment procedure and restrictions</a>.</li>
+<li><strong>Gallery only:</strong> use its existing daily pipeline with explicit <code>BATCH_ID</code>. The controller sets <code>RESOLVE_LATEST_BATCH=false</code> and <code>ALLOW_WARNING_BATCH=false</code>. Do not assume a direct TV pipeline run also publishes Gallery/email.</li>
+</ul>
+<h3>Freshness and retries</h3>
+<p>The later Warehouse-first release notes describe today's Warehouse inventory snapshot as blocking and OTD as latest available/advisory. The generic export engine supports configuration-driven watermarks and verified unchanged-source receipts. The exact live <code>reports.prod.json</code> queries and exemptions were not retrieved in this scan: <strong>[NOT VERIFIED]</strong>. Do not substitute pipeline completion time for the report's inventory timestamp.</p>
+<p><code>America/Chicago</code> handles CST and CDT. The pipeline template has a ten-minute in-attempt wait, fifteen-minute stale retry delay, four-attempt limit and 09:00 cutoff defaults. Actual launch times depend on schedules and overrides. The strict controller explicitly disables manual override and stale fallback. A separate final fallback is available only with terminal-attempt evidence and a maximum of two Central calendar days. <a href="#freshness">Full policy and limitations</a>.</p>
+<h3>Completion means more than a green pipeline</h3>
+<p>Record: controller request ID (if used), exact TV pipeline run ID, batch ID, successful manifest and <code>_SUCCESS.json</code>, every configured PNG's hash/size/dimensions, before/after freshness evidence, delivery journal status, playlist/group read-back, and separate player receipt or visual confirmation. Gallery and email need their own evidence. API acceptance is not physical playback or mailbox delivery.</p>
+<h3>Release and maintenance boundaries</h3>
+<p>Use dev first, freeze the tested definitions/configuration, explicitly map production resources, back up targets, verify read-back, and run isolated production acceptance. Keep shared model definitions, schedules and DW_Gold outside report/TV changes unless separately authorized. YAML mappings only work when the corresponding deployment tooling applies them. <code>environment=prod</code> alone does not remap IDs.</p>
+<p>See <a href="#architecture">architecture</a>, <a href="#parameters">full parameter inventory</a>, <a href="#operations">troubleshooting</a>, and <a href="#evidence">evidence/gaps</a>. Preserve credential references privately. Never paste credentials into Copilot, source control or these docs.</p>
+<p class="back"><a href="#contents">Contents</a> · <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/docs/Handover_Docs/12_TV_Display_PiSignage_API_Runbook.md">Markdown on GitHub</a></p>
+</article>
+<article id="architecture">
+<div class="eyebrow">03 / 09</div>
+<h2>Architecture and orchestration</h2>
+<blockquote>
+<p>Public edition. Target names, account values and recipient labels are examples. Use the approved configuration for actual values and activity names.</p>
+</blockquote>
+<blockquote>
+<p>Based on the local repository and dated release records. See the <a href="#evidence">evidence register</a> for the inspected revision and verification limits. Current live state is <strong>[NOT VERIFIED]</strong>.</p>
+</blockquote>
+<h3>Source map and diagrams</h3>
+<p>Primary sources include <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/build_pisignage_deploy.py">fabric/build_pisignage_deploy.py</a> (line 44, <code>pipeline</code>), <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/crm_morning_controller.py">fabric/crm_morning_controller.py</a> (line 118, <code>Controller</code>), <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/build_crm_morning_controller.py">fabric/build_crm_morning_controller.py</a> (line 1). The base <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pipeline-content.template.json">pipeline template</a> has only the export activity and an older description saying delivery is absent. The builder adds delivery, alert and stale-notice branches. It is not evidence that the export-only template is the installed production definition.</p>
+<pre><code class="language-mermaid">flowchart LR
+ SAP[SAP publication] --&gt; C[Readiness controller]
+ SIL[Dynamics Silver eligibility] --&gt; C
+ C --&gt;|CRM ready| GOLD[CRM Gold and Verify_CRM_Publication]
+ GOLD --&gt; TV[TV export pipeline]
+ C --&gt;|Dynamics optional: record OTD LatestAvailable| TV
+ TV --&gt; EXP[Model refresh if requested and report freshness]
+ EXP --&gt; PNG[Complete OneLake PNG batch]
+ PNG --&gt; PI[Validated piSignage delivery]
+ PI --&gt; PLAYER[the target player download and scheduled playback]
+ TV --&gt;|exact accepted TV batch through controller| GAL[SharePoint Gallery pipeline]
+ GAL --&gt; MAIL[Configured gallery email]
+</code></pre>
+<pre><code class="language-mermaid">flowchart TD
+ E[Export_Report_Images_To_OneLake] --&gt;|Succeeded| D[NB_PiSignage_Deploy]
+ E --&gt;|Failed after retry policy| EW[Export_Failed_Watchdog]
+ EW --&gt;|Completed| EK[Export_Failed_Owner]
+ EK --&gt;|Completed| EF[Export_Failed_Propagate: Fail]
+ D --&gt;|Failed| DW[Delivery_Failed_Watchdog]
+ DW --&gt;|Completed| DK[Delivery_Failed_Owner]
+ DK --&gt;|Completed| DF[Delivery_Failed_Propagate: Fail]
+ D --&gt;|Succeeded| N[Stale_Data_Notice: IfCondition]
+ N --&gt;|warning enabled and stale fallback published| W[Stale_Data_Watchdog then Stale_Data_Owner]
+</code></pre>
+<h3>TV pipeline activity contract</h3>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Activity</th>
+<th>Implementation and dependencies</th>
+<th>Policy in repository</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Export_Report_Images_To_OneLake</td>
+<td>TridentNotebook, initial activity</td>
+<td>3-hour timeout. Retry=3, 900 seconds. Retry condition contains <code>TV_DISPLAY_STALE_RETRYABLE:</code>. Secure input/output</td>
+</tr>
+<tr>
+<td>NB_PiSignage_Deploy</td>
+<td>TridentNotebook, export Succeeded</td>
+<td>1-hour timeout. Retry=0. Secure input/output</td>
+</tr>
+<tr>
+<td>Export_Failed_Watchdog / Export_Failed_Owner</td>
+<td>Existing mail pipeline invoked for one recipient at a time</td>
+<td>First depends on export Failed. Second on first Completed. waitOnCompletion=true. Retry=0</td>
+</tr>
+<tr>
+<td>Delivery_Failed_Watchdog / Delivery_Failed_Owner</td>
+<td>Same mechanism for delivery failure</td>
+<td>First on delivery Failed. Second on first Completed</td>
+</tr>
+<tr>
+<td>*_Failed_Propagate</td>
+<td>Fail activity</td>
+<td>Completed dependency after second email. Preserves parent failure even if alerts succeed</td>
+</tr>
+<tr>
+<td>Stale_Data_Notice</td>
+<td>IfCondition after successful delivery</td>
+<td>Checks stale_notice_enabled and export exit freshnessStatus=PublishedWithStaleData. Sequential notice recipients</td>
+</tr>
+</tbody>
+</table></div>
+<p>Builder sets pipeline concurrency=1. No TV-level ForEach is generated: the export engine iterates configured pages in Python. Delivery uploads that selected list in Python. The separate Gallery uses its own manifest-driven copy/ForEach logic (<a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/gallery_manifest_pipeline.py">gallery_manifest_pipeline.py</a>). Do not confuse this with TV export.</p>
+<p>Export result leaves the notebook through <code>notebookutils.notebook.exit(json.dumps(result))</code>, not an assumed <code>mssparkutils</code> call. The delivery activity uses:</p>
+<pre><code class="language-text">@if(equals(pipeline().parameters.mode,'export'),string(json(activity('Export_Report_Images_To_OneLake').output.result.exitValue).runId),'')
+</code></pre>
+<p><code>PIPELINE_RUN_ID=@pipeline().RunId</code>. Delivery rejects a mismatched manifest run. Delivery is enabled by <code>mode=export AND pisignage_enabled</code>. Delivery returns its own JSON exit result.</p>
+<p>The two alert destinations come from <code>failure_watchdog_email</code> and <code>failure_owner_email</code>. Mail is routed through the supplied existing email activity template and mapped PL_Email pipeline. No new SMTP mailbox is implemented here. A notification failure does not establish that someone was alerted. The separate Gallery email recipient JSON is unrelated to these TV failure recipients.</p>
+<h3>Readiness controller</h3>
+<p>Sources include <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/crm_morning_controller.py">fabric/crm_morning_controller.py</a> (line 52, <code>readiness</code>) and <code>Controller.preflight</code>, <code>launch_and_wait</code>, <code>run</code>.</p>
+<ul>
+<li>SAP needs an eligible same-day run at/after 04:45 and successful <code>Publish_Batch</code>.</li>
+<li>Silver needs latest same-day eligibility at/after 06:00 and <code>Call Notebook RefreshMaterializedViews</code>. Scheduled mode additionally verifies the scheduled 6 AM run. Manual mode accepts the exact eligible successful manual run.</li>
+<li>Default generated <code>DYNAMICS_REQUIRED=False</code> makes Silver/CRM issues advisory for TV. If CRM sources are ready, Gold is launched and must complete <code>Verify_CRM_Publication</code>. Otherwise Gold is skipped and OTD is recorded <code>LatestAvailable</code>. A Gold job actually submitted is not silently ignored if it fails.</li>
+<li>Controller preflight blocks active children, enabled standalone child timers and conflicting controller runs. Scheduled mode also blocks same-day child runs to prevent duplicate delivery.</li>
+<li>Initial scheduled readiness window is 07:15 to before 09:00. Scheduled child launch guard is before 10:00. Each child can be awaited for up to 7200 seconds, polling every 30 seconds. This is not a promised fixed finish time.</li>
+<li>Model-refresh and strict freshness overrides are mandatory for controller-launched TV: refresh true, freshness true, manual override false, final fallback false.</li>
+<li>It validates exact TV run/batch, both approved completed model refreshes, both same-day freshness phases, and no warning batch before Gallery. Gallery gets explicit BATCH_ID with latest selection and warning acceptance off.</li>
+<li>Journals are under <code>Files/TV-Display/controller-&lt;environment&gt;/runs/&lt;requestId&gt;.json</code>. Failed attempted submission keeps its marker and NeedsReconciliation. Do not clear it on an elapsed-time assumption.</li>
+</ul>
+<p>Dev profiles intentionally read production SAP publication/model data for TV while keeping dev CRM eligibility separate. Full-chain validation can still refresh the production models and upload to isolated SharePoint validation folders. It is not a no-write preview.</p>
+<h3>Compute and scheduling evidence</h3>
+<p>The deployment notebook builder declares Synapse PySpark. The controller release guide describes Python 3.12 orchestration. No shared <code>sessionTag</code> or High Concurrency setting was found in the reviewed Python/JSON/YAML sources. Live compute/session-sharing configuration is <strong>[NOT VERIFIED]</strong>. No setup is required by assumption.</p>
+<p>Older docs mention 7:00, 7:30, 8:00 and separate Gallery times. Later controller docs record a competing-timer conflict. The Dec 28 WIP release guide records TV enabled at 07:15 at its preflight. These are historical observations, not today's audit. Current schedule enablement/owners/overrides are <strong>[NOT VERIFIED]</strong>. Do not resolve this by editing schedules during handover.</p>
+<p class="back"><a href="#contents">Contents</a> · <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/docs/Handover_Docs/architecture-and-orchestration.md">Markdown on GitHub</a></p>
+</article>
+<article id="parameters">
+<div class="eyebrow">04 / 09</div>
+<h2>Parameters, environment mappings and authentication</h2>
+<blockquote>
+<p>Public edition. Target names, account values and recipient labels are examples. Use the approved configuration for actual values and activity names.</p>
+</blockquote>
+<blockquote>
+<p>Based on the local repository and dated release records. See the <a href="#evidence">evidence register</a> for the inspected revision and verification limits. Current live state is <strong>[NOT VERIFIED]</strong>.</p>
+</blockquote>
+<h3>Precedence and types</h3>
+<p>A direct notebook run uses its saved parameter cell. A pipeline activity supplies Base parameters for that run. Pipeline Run-dialog values override pipeline defaults. Schedule executionData may supply further run values: actual saved schedule payloads were not read here (<strong>[NOT VERIFIED]</strong>). Editing pipeline defaults does not rewrite the notebook parameter cell. Builders and templates describe generated artifacts, not automatically synchronized cloud objects.</p>
+<p>Export supports case-insensitive trimmed true/false, yes/no and 1/0 through <code>as_bool</code>. Delivery requires real Booleans for DRY_RUN, DEPLOY_GROUP, cleanup, override and fallback. JSON-list parameters must be strings containing JSON, not native arrays. <code>EXPECTED_PLAYER_NAMES_JSON='[&quot;ExamplePlayer&quot;]'</code> is valid notebook source. Its pipeline String value is <code>[&quot;ExamplePlayer&quot;]</code>. The activity expression explicitly calls <code>@string(...)</code>.</p>
+<h3>Export inventory</h3>
+<p>Sources include <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/build_bundle.py">build_bundle.DEFAULTS and RUNTIME</a>, <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/NB_TV_Display_Export_Pilot.ipynb">export notebook parameter cell</a>, and <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pipeline-content.template.json">pipeline template</a>. Cloud item name NB_TV_Display_Export_Parameterized differs from the portable file's Pilot name.</p>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Notebook source default / Python type</th>
+<th>Base pipeline type / default</th>
+<th>Purpose and safe-run guidance</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>environment</code></td>
+<td><code>'test'</code> / str</td>
+<td>String / <code>'test'</code></td>
+<td>test or prod. Must agree with selected report configuration</td>
+</tr>
+<tr>
+<td><code>mode</code></td>
+<td><code>'validate'</code> / str</td>
+<td>String / <code>'validate'</code></td>
+<td>validate only resolves pages. Freshness checks dates. Export writes PNGs</td>
+</tr>
+<tr>
+<td><code>config_workspace_id</code></td>
+<td><code>''</code> / str</td>
+<td>String / <code>''</code></td>
+<td>Explicit configuration workspace GUID. Map for environment</td>
+</tr>
+<tr>
+<td><code>config_lakehouse_id</code></td>
+<td><code>''</code> / str</td>
+<td>String / <code>''</code></td>
+<td>Explicit configuration lakehouse GUID. Map for environment</td>
+</tr>
+<tr>
+<td><code>config_files_path</code></td>
+<td><code>'Files/TV-Display/config/reports.test.json'</code> / str</td>
+<td>String / <code>'Files/TV-Display/config/reports.test.json'</code></td>
+<td>Private report configuration JSON. Test to prod path mapping</td>
+</tr>
+<tr>
+<td><code>output_workspace_id</code></td>
+<td><code>''</code> / str</td>
+<td>String / <code>''</code></td>
+<td>Explicit output workspace GUID</td>
+</tr>
+<tr>
+<td><code>output_lakehouse_id</code></td>
+<td><code>''</code> / str</td>
+<td>String / <code>''</code></td>
+<td>Explicit output lakehouse GUID</td>
+</tr>
+<tr>
+<td><code>output_files_path</code></td>
+<td><code>'Files/TV-Display'</code> / str</td>
+<td>String / <code>'Files/TV-Display'</code></td>
+<td>Use Files/TV-Display/validation/&lt;unique-test&gt; for isolated acceptance</td>
+</tr>
+<tr>
+<td><code>source_workspace_override</code></td>
+<td><code>''</code> / str</td>
+<td>String / <code>''</code></td>
+<td>Optional report workspace override. Review all report bindings</td>
+</tr>
+<tr>
+<td><code>report_overrides_json</code></td>
+<td><code>'{}'</code> / str</td>
+<td>String / <code>'{}'</code></td>
+<td>JSON object mapping report IDs, optionally workspace. Not a JSON array</td>
+</tr>
+<tr>
+<td><code>upstream_ready</code></td>
+<td><code>'false'</code> / str</td>
+<td>String / <code>'false'</code></td>
+<td>Only confirms caller readiness if configuration requires it. Not data-freshness proof</td>
+</tr>
+<tr>
+<td><code>export_timeout_seconds</code></td>
+<td><code>'1200'</code> / str</td>
+<td>String / <code>'1200'</code></td>
+<td>30–7200 seconds. Covers export/refresh timeout calls</td>
+</tr>
+<tr>
+<td><code>poll_seconds</code></td>
+<td><code>'10'</code> / str</td>
+<td>String / <code>'10'</code></td>
+<td>1–60 seconds API polling</td>
+</tr>
+<tr>
+<td><code>pipeline_run_id</code></td>
+<td><code>''</code> / str</td>
+<td>String / <code>''</code></td>
+<td>Activity injects @pipeline().RunId. Do not invent provenance</td>
+</tr>
+<tr>
+<td><code>auth_mode</code></td>
+<td><code>'notebook'</code> / str</td>
+<td>String / <code>'notebook'</code></td>
+<td>notebook default or optional service_principal branch</td>
+</tr>
+<tr>
+<td><code>tenant_id</code></td>
+<td><code>''</code> / str</td>
+<td>String / <code>''</code></td>
+<td>Used only by service_principal branch</td>
+</tr>
+<tr>
+<td><code>client_id</code></td>
+<td><code>''</code> / str</td>
+<td>String / <code>''</code></td>
+<td>Used only by service_principal branch</td>
+</tr>
+<tr>
+<td><code>key_vault_url</code></td>
+<td><code>''</code> / str</td>
+<td>String / <code>''</code></td>
+<td>Used only by optional service_principal branch. Not required in notebook mode</td>
+</tr>
+<tr>
+<td><code>client_secret_name</code></td>
+<td><code>''</code> / str</td>
+<td>String / <code>''</code></td>
+<td>Secret reference only in optional service_principal branch</td>
+</tr>
+<tr>
+<td><code>freshness_required</code></td>
+<td><code>'true'</code> / str</td>
+<td>String / <code>'true'</code></td>
+<td>Keep true. False is translated to guarded manual override by notebook runtime</td>
+</tr>
+<tr>
+<td><code>freshness_timezone</code></td>
+<td><code>'America/Chicago'</code> / str</td>
+<td>String / <code>'America/Chicago'</code></td>
+<td>Must be America/Chicago</td>
+</tr>
+<tr>
+<td><code>freshness_wait_seconds</code></td>
+<td><code>'600'</code> / str</td>
+<td>String / <code>'600'</code></td>
+<td>0–3600 seconds in-attempt wait. A populated fallback decision shortens the second check</td>
+</tr>
+<tr>
+<td><code>freshness_poll_seconds</code></td>
+<td><code>'30'</code> / str</td>
+<td>String / <code>'30'</code></td>
+<td>1–300 seconds freshness polling</td>
+</tr>
+<tr>
+<td><code>freshness_retry_enabled</code></td>
+<td><code>'true'</code> / str</td>
+<td>String / <code>'true'</code></td>
+<td>Use with actual pipeline bounded retry policy, not direct standalone retry expectation</td>
+</tr>
+<tr>
+<td><code>freshness_retry_cutoff</code></td>
+<td><code>'09:00'</code> / str</td>
+<td>String / <code>'09:00'</code></td>
+<td>HH:MM Central. Default 09:00</td>
+</tr>
+<tr>
+<td><code>freshness_retry_delay_seconds</code></td>
+<td><code>'900'</code> / str</td>
+<td>String / <code>'900'</code></td>
+<td>1–3600 seconds. Default 900 must agree with activity policy</td>
+</tr>
+<tr>
+<td><code>freshness_override</code></td>
+<td><code>'false'</code> / str</td>
+<td>String / <code>'false'</code></td>
+<td>Explicit manual-only recovery. Verified job metadata and reason required</td>
+</tr>
+<tr>
+<td><code>freshness_override_reason</code></td>
+<td><code>''</code> / str</td>
+<td>String / <code>''</code></td>
+<td>1–500 characters, matches export and delivery evidence</td>
+</tr>
+<tr>
+<td><code>pipeline_id</code></td>
+<td><code>''</code> / str</td>
+<td>String / <code>''</code></td>
+<td>Activity injects @pipeline().Pipeline. Needed for manual job metadata lookup</td>
+</tr>
+<tr>
+<td><code>freshness_final_fallback_enabled</code></td>
+<td><code>'false'</code> / str</td>
+<td>String / <code>'false'</code></td>
+<td>Off in portable default and strict controller. Requires bounded retries</td>
+</tr>
+<tr>
+<td><code>freshness_final_fallback_max_age_days</code></td>
+<td><code>'2'</code> / str</td>
+<td>String / <code>'2'</code></td>
+<td>0–2 Central calendar days. Not batch export age</td>
+</tr>
+<tr>
+<td><code>refresh_models_before_export</code></td>
+<td><code>'false'</code> / str</td>
+<td>String / <code>'false'</code></td>
+<td>Off in portable default. Strict controller forces true. Can affect prod models from dev</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Delivery notebook inventory</h3>
+<p>These are <code>pisignage_deploy.PARAMETERS</code> defaults, also found in the generated notebook. Environment profiles override targets. Pipeline aliases are listed below. Defaults with blank IDs are deliberately incomplete.</p>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Source default</th>
+<th>Purpose / pipeline input</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ENABLED</code></td>
+<td><code>True</code></td>
+<td>mode=export AND pisignage_enabled</td>
+</tr>
+<tr>
+<td><code>DRY_RUN</code></td>
+<td><code>True</code></td>
+<td>pisignage_dry_run. Real Bool</td>
+</tr>
+<tr>
+<td><code>ENVIRONMENT</code></td>
+<td><code>'test'</code></td>
+<td>environment</td>
+</tr>
+<tr>
+<td><code>SOURCE_WORKSPACE_ID</code></td>
+<td><code>''</code></td>
+<td>output_workspace_id</td>
+</tr>
+<tr>
+<td><code>SOURCE_LAKEHOUSE_ID</code></td>
+<td><code>''</code></td>
+<td>output_lakehouse_id</td>
+</tr>
+<tr>
+<td><code>SOURCE_FILES_PATH</code></td>
+<td><code>'Files/TV-Display'</code></td>
+<td>output_files_path</td>
+</tr>
+<tr>
+<td><code>RUN_ID</code></td>
+<td><code>''</code></td>
+<td>exact export exit runId</td>
+</tr>
+<tr>
+<td><code>PIPELINE_RUN_ID</code></td>
+<td><code>''</code></td>
+<td>@pipeline().RunId</td>
+</tr>
+<tr>
+<td><code>REPORT_CONFIG_PATH</code></td>
+<td><code>'Files/TV-Display/config/reports.test.json'</code></td>
+<td>config_files_path</td>
+</tr>
+<tr>
+<td><code>BASE_URL</code></td>
+<td><code>'https://pisignage.com/api'</code></td>
+<td>pisignage_base_url</td>
+</tr>
+<tr>
+<td><code>USERNAME</code></td>
+<td><code>'configured-api-user'</code></td>
+<td>pisignage_username</td>
+</tr>
+<tr>
+<td><code>CREDENTIAL_CONNECTION_ID</code></td>
+<td><code>''</code></td>
+<td>pisignage_connection_id. Approved saved Fabric connection</td>
+</tr>
+<tr>
+<td><code>PLAYLIST_NAME</code></td>
+<td><code>''</code></td>
+<td>pisignage_playlist</td>
+</tr>
+<tr>
+<td><code>GROUP_NAME</code></td>
+<td><code>''</code></td>
+<td>pisignage_group</td>
+</tr>
+<tr>
+<td><code>GROUP_ID</code></td>
+<td><code>''</code></td>
+<td>pisignage_group_id</td>
+</tr>
+<tr>
+<td><code>EXPECTED_PLAYER_NAMES_JSON</code></td>
+<td><code>'[&quot;ExamplePlayer&quot;]'</code></td>
+<td>pisignage_players_json via @string</td>
+</tr>
+<tr>
+<td><code>SLIDE_SECONDS</code></td>
+<td><code>20</code></td>
+<td>pisignage_slide_seconds. 1–3600</td>
+</tr>
+<tr>
+<td><code>MAX_SOURCE_AGE_HOURS</code></td>
+<td><code>12</code></td>
+<td>pisignage_max_age_hours. &gt;0 and &lt;=24</td>
+</tr>
+<tr>
+<td><code>DEPLOY_GROUP</code></td>
+<td><code>True</code></td>
+<td>pisignage_deploy_group. Production must be true</td>
+</tr>
+<tr>
+<td><code>ALLOWED_PLAYLIST_GROUP_IDS_JSON</code></td>
+<td><code>'[]'</code></td>
+<td>pisignage_allowed_group_ids_json. Explicit shared consumers</td>
+</tr>
+<tr>
+<td><code>STATE_FILES_PATH</code></td>
+<td><code>'Files/TV-Display'</code></td>
+<td>pisignage_state_files_path. Stable state independent of output root</td>
+</tr>
+<tr>
+<td><code>CLEANUP_ENABLED</code></td>
+<td><code>False</code></td>
+<td>pisignage_cleanup_enabled</td>
+</tr>
+<tr>
+<td><code>CLEANUP_KEEP_BATCHES</code></td>
+<td><code>2</code></td>
+<td>pisignage_cleanup_keep_batches. 2–30</td>
+</tr>
+<tr>
+<td><code>CLEANUP_MAX_DELETE_FILES</code></td>
+<td><code>50</code></td>
+<td>pisignage_cleanup_max_delete_files. 1–500</td>
+</tr>
+<tr>
+<td><code>FRESHNESS_OVERRIDE</code></td>
+<td><code>False</code></td>
+<td>effective pipeline override, including false freshness_required compatibility</td>
+</tr>
+<tr>
+<td><code>FRESHNESS_OVERRIDE_REASON</code></td>
+<td><code>''</code></td>
+<td>effective matching reason</td>
+</tr>
+<tr>
+<td><code>FRESHNESS_FINAL_FALLBACK_ENABLED</code></td>
+<td><code>False</code></td>
+<td>freshness_final_fallback_enabled</td>
+</tr>
+<tr>
+<td><code>FRESHNESS_FINAL_FALLBACK_MAX_AGE_DAYS</code></td>
+<td><code>2</code></td>
+<td>freshness_final_fallback_max_age_days. &lt;=2</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Parameters added or replaced by the pipeline builder</h3>
+<p>Sources include <code>build_pisignage_deploy.pipeline</code>, local <code>additions</code> dictionary. Expressions referencing target are resolved from <code>pisignage-targets.json</code>, not cloud discovery. The builder forces freshness_required and freshness_retry_enabled to string true. The source generator keeps pisignage_dry_run=true. The reviewed production YAML sets it to Boolean false. Live defaults are <strong>[NOT VERIFIED]</strong>.</p>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Pipeline parameter</th>
+<th>Type</th>
+<th>Builder default expression</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>freshness_override</code></td>
+<td><code>Bool</code></td>
+<td><code>False</code></td>
+</tr>
+<tr>
+<td><code>freshness_override_reason</code></td>
+<td><code>String</code></td>
+<td><code>''</code></td>
+</tr>
+<tr>
+<td><code>freshness_final_fallback_enabled</code></td>
+<td><code>Bool</code></td>
+<td><code>False</code></td>
+</tr>
+<tr>
+<td><code>freshness_final_fallback_max_age_days</code></td>
+<td><code>Int</code></td>
+<td><code>2</code></td>
+</tr>
+<tr>
+<td><code>stale_notice_enabled</code></td>
+<td><code>Bool</code></td>
+<td><code>True</code></td>
+</tr>
+<tr>
+<td><code>pisignage_dry_run</code></td>
+<td><code>Bool</code></td>
+<td><code>True</code></td>
+</tr>
+<tr>
+<td><code>pisignage_enabled</code></td>
+<td><code>Bool</code></td>
+<td><code>True</code></td>
+</tr>
+<tr>
+<td><code>pisignage_base_url</code></td>
+<td><code>String</code></td>
+<td><code>target['BASE_URL']</code></td>
+</tr>
+<tr>
+<td><code>pisignage_username</code></td>
+<td><code>String</code></td>
+<td><code>target['USERNAME']</code></td>
+</tr>
+<tr>
+<td><code>pisignage_connection_id</code></td>
+<td><code>String</code></td>
+<td><code>target['CREDENTIAL_CONNECTION_ID']</code></td>
+</tr>
+<tr>
+<td><code>pisignage_playlist</code></td>
+<td><code>String</code></td>
+<td><code>target['PLAYLIST_NAME']</code></td>
+</tr>
+<tr>
+<td><code>pisignage_group</code></td>
+<td><code>String</code></td>
+<td><code>target['GROUP_NAME']</code></td>
+</tr>
+<tr>
+<td><code>pisignage_group_id</code></td>
+<td><code>String</code></td>
+<td><code>target['GROUP_ID']</code></td>
+</tr>
+<tr>
+<td><code>pisignage_players_json</code></td>
+<td><code>String</code></td>
+<td><code>target['EXPECTED_PLAYER_NAMES_JSON']</code></td>
+</tr>
+<tr>
+<td><code>pisignage_slide_seconds</code></td>
+<td><code>Int</code></td>
+<td><code>20</code></td>
+</tr>
+<tr>
+<td><code>pisignage_max_age_hours</code></td>
+<td><code>Int</code></td>
+<td><code>12</code></td>
+</tr>
+<tr>
+<td><code>pisignage_deploy_group</code></td>
+<td><code>Bool</code></td>
+<td><code>target.get('DEPLOY_GROUP', True)</code></td>
+</tr>
+<tr>
+<td><code>pisignage_allowed_group_ids_json</code></td>
+<td><code>String</code></td>
+<td><code>target.get('ALLOWED_PLAYLIST_GROUP_IDS_JSON', '[]')</code></td>
+</tr>
+<tr>
+<td><code>pisignage_state_files_path</code></td>
+<td><code>String</code></td>
+<td><code>target.get('STATE_FILES_PATH', 'Files/TV-Display')</code></td>
+</tr>
+<tr>
+<td><code>pisignage_cleanup_enabled</code></td>
+<td><code>Bool</code></td>
+<td><code>True</code></td>
+</tr>
+<tr>
+<td><code>pisignage_cleanup_keep_batches</code></td>
+<td><code>Int</code></td>
+<td><code>2</code></td>
+</tr>
+<tr>
+<td><code>pisignage_cleanup_max_delete_files</code></td>
+<td><code>Int</code></td>
+<td><code>50</code></td>
+</tr>
+<tr>
+<td><code>failure_watchdog_email</code></td>
+<td><code>String</code></td>
+<td><code>'watchdog@example.invalid'</code></td>
+</tr>
+<tr>
+<td><code>failure_owner_email</code></td>
+<td><code>String</code></td>
+<td><code>'owner@example.invalid'</code></td>
+</tr>
+</tbody>
+</table></div>
+<h3>Explicit environment mapping</h3>
+<p>Sources include <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage-targets.json">pisignage-targets.json</a>, <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/azure-devops/tv-display.parameters.yml">TV-only YAML</a>, <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/build_crm_morning_controller.py">controller profiles</a>. Resolve each ID in the corresponding workspace. The example host and addresses are deliberately unusable.</p>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Resource</th>
+<th>Dev/test</th>
+<th>Production</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Workspace</td>
+<td>[environment-specific ID]</td>
+<td>[environment-specific ID]</td>
+</tr>
+<tr>
+<td>LH_TV_Display</td>
+<td>[environment-specific ID]</td>
+<td>[environment-specific ID]</td>
+</tr>
+<tr>
+<td>Report config</td>
+<td>Files/TV-Display/config/reports.test.json</td>
+<td>Files/TV-Display/config/reports.prod.json</td>
+</tr>
+<tr>
+<td>TV pipeline</td>
+<td>[environment-specific ID]</td>
+<td>[environment-specific ID]</td>
+</tr>
+<tr>
+<td>Export notebook</td>
+<td>[environment-specific ID] (historical receipt)</td>
+<td>[environment-specific ID] (YAML)</td>
+</tr>
+<tr>
+<td>Delivery notebook</td>
+<td>Confirm actual dev activity. [NOT VERIFIED]</td>
+<td>[environment-specific ID] (YAML)</td>
+</tr>
+<tr>
+<td>API credential connection</td>
+<td>[environment-specific ID]</td>
+<td>[environment-specific ID]</td>
+</tr>
+<tr>
+<td>API base</td>
+<td>https://tenant.example.invalid/api</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Playlist</td>
+<td>Example-Staging</td>
+<td>Example-Operations</td>
+</tr>
+<tr>
+<td>Group / expected player</td>
+<td>Example-Group / ExamplePlayer</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Group ID</td>
+<td>[group ID]</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Group deployment</td>
+<td>false. Pilot must be unassigned</td>
+<td>true</td>
+</tr>
+<tr>
+<td>Allowed additional playlist consumers</td>
+<td>[]</td>
+<td>profile explicitly permits target and [group ID]</td>
+</tr>
+<tr>
+<td>PL_Email</td>
+<td>[environment-specific ID] (YAML source replacement)</td>
+<td>[environment-specific ID]</td>
+</tr>
+<tr>
+<td>InvokePipeline connection</td>
+<td>actual dev reference [NOT VERIFIED]</td>
+<td>[environment-specific ID] (YAML)</td>
+</tr>
+<tr>
+<td>Gallery pipeline</td>
+<td>[environment-specific ID]</td>
+<td>[environment-specific ID]</td>
+</tr>
+</tbody>
+</table></div>
+<p>Use the approved report configuration for environment-specific IDs. Full current report/page mapping is private OneLake configuration and <strong>[NOT VERIFIED]</strong> in this scan. Do not regenerate it from example filenames.</p>
+<p>Dev TV intentionally reuses those production models. Never globally replace their workspace IDs as if they were accidental dev references.</p>
+<h3>Release mechanics and identity</h3>
+<p><code>environment=prod</code> does not replace literal GUIDs. <code>pisignage_promotion.map_notebook</code> applies an allowed mapping to a frozen hash and resets standalone dry-run/run IDs. <code>validate_production_mapping</code> checks notebook, pipeline, config, report/model IDs and forbidden dev references. The TV-only YAML additionally maps the notebook activities, lakehouse/workspace, credential refs, roster, group, alerts and cleanup parameters. Review target sections before applying. Report config JSON needs its own explicit mapping/transfer.</p>
+<p><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/azure-devops/deploy-tv-display.py">deploy-tv-display.py</a> discovers exactly three Git-format Fabric items from .platform metadata, stages them, applies pinned fabric-cicd 1.5.0 mappings, validates accepted hashes, and publishes only when --publish is explicitly selected. <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/azure-devops/deploy-tv-display.yml">deploy-tv-display.yml</a> has trigger:none and pr:none, uses the existing sensitive variable group, and requires the prod environment for publication. This checkout contains portable artifacts, not all expected Git-format .platform item trees or the private acceptance JSON. It is not a ready-to-run cloud checkout. Historical docs say Azure validation passed but duplicate publication was canceled. Successful current Azure publication and approvals are <strong>[NOT VERIFIED]</strong>. Do not run a broad SQL deployment to publish TV items.</p>
+<p>Export <code>auth_mode=notebook</code> uses <code>notebookutils.credentials.getToken(&quot;pbi&quot;)</code>. Tenant/client/Key Vault parameters are unused in that branch. The optional service_principal branch does use MSAL and existing Key Vault references. This handover introduces no Key Vault requirement and does not recommend switching branches without separate approval. OneLake uses notebook filesystem access. Deployment locks use a storage token. piSignage uses <code>connections.getCredential</code> with the existing approved username/password reference. Never print its returned credential data.</p>
+<p>Fabric-DevOps-SP deployment credentials in Azure do not prove the runtime export uses that identity. Actual notebook connection bindings, schedule owners, token/API eligibility, model Read+Build/export permissions and OneLake read/write access must be inspected separately. Existing Workspace Identity/SP 403 investigations are historical, not proof of readiness today.</p>
+<h3>Which defaults win in production?</h3>
+<p>The <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/promote_frozen_tv_release.py">Fabric promotion helper</a> lines 54–103 retains target notebook metadata, prior authentication settings and mapped storage, signage and alert defaults. It resets standalone delivery to dry run with empty run IDs. It serializes array/object defaults declared as String. The daily pipeline overrides below are explicit in its daily dictionary. The <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/crm_morning_controller.py">controller</a> applies additional per-run settings. The installed version and schedule overrides remain <strong>[NOT VERIFIED]</strong>.</p>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Fabric promotion helper</th>
+<th>Controller launch</th>
+<th>Isolated export-only test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>mode</td>
+<td>export</td>
+<td>Inherited</td>
+<td>export</td>
+</tr>
+<tr>
+<td>refresh_models_before_export</td>
+<td>String true</td>
+<td>String true</td>
+<td>String false</td>
+</tr>
+<tr>
+<td>freshness_required / freshness_retry_enabled</td>
+<td>Both String true</td>
+<td>Forces required true, inherits retry</td>
+<td>Both String true</td>
+</tr>
+<tr>
+<td>freshness_override / reason</td>
+<td>false / empty</td>
+<td>Forces false</td>
+<td>false / empty</td>
+</tr>
+<tr>
+<td>freshness_final_fallback_enabled / max age</td>
+<td>true / 2</td>
+<td>Forces false</td>
+<td>false</td>
+</tr>
+<tr>
+<td>stale_notice_enabled</td>
+<td>true</td>
+<td>Inherited</td>
+<td>false</td>
+</tr>
+<tr>
+<td>pisignage_dry_run</td>
+<td>false</td>
+<td>Inherited</td>
+<td>true</td>
+</tr>
+<tr>
+<td>pisignage_enabled</td>
+<td>Target setting</td>
+<td>Forced false for validation scope</td>
+<td>false</td>
+</tr>
+</tbody>
+</table></div>
+<p>The manual launcher passes RUN_MODE=manual. It defaults to EXECUTE=false, REQUEST_ID empty, MAX_WAIT_SECONDS=600 (0–3600), DYNAMICS_REQUIRED=false and VALIDATION_ONLY=false. Its single activity has no retries and an eight-hour timeout. The standalone controller notebook defaults to scheduled mode. Interactive scheduled mode previews. A background scheduled invocation can execute despite the default EXECUTE=false. Inspect the launch context before using it. See <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/build_crm_morning_controller.py">launcher code</a> and Controller.run.</p>
+<p>The controller reads latest.json in the selected export root, verifies its paths and compares the manifest pipelineRunId with the exact TV child ID. If another export advanced that pointer, stop and reconcile the intended batch. The delivery activity itself gets runId directly from the export exit value.</p>
+<p class="back"><a href="#contents">Contents</a> · <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/docs/Handover_Docs/parameters-and-environment-mappings.md">Markdown on GitHub</a></p>
+</article>
+<article id="freshness">
+<div class="eyebrow">05 / 09</div>
+<h2>Exporting pages and proving freshness</h2>
+<blockquote>
+<p>Public edition. Target names, account values and recipient labels are examples. Use the approved configuration for actual values and activity names.</p>
+</blockquote>
+<p><a href="#runbook">Runbook</a> · <a href="#operations">Operating procedures</a></p>
+<p>This module describes the checked-in <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/export_engine.py">export engine</a> and <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/build_bundle.py">notebook wrapper</a>. The current OneLake report lists and installed runtime are <strong>[NOT VERIFIED]</strong>.</p>
+<h3>Identify the report and page</h3>
+<ol>
+<li>The wrapper resolves configuration and output independently with workspace and lakehouse GUIDs. The <a href="#parameters">environment mapping</a> shows the reviewed paths. Check both pairs before running. Delivery resolves the configuration path against the output lakehouse.</li>
+<li><code>normalize_requirements</code> (lines 181–255) accepts schemaVersion 1 and either documentType listed in that function, including <code>warehouse-report-image-requirements</code>. The images array holds 1–200 entries. Use Boolean enabled flags, case-insensitively unique safe names ending in lowercase .png, nonnegative integer order and positive duration. Delivery checks enabled rows independently, so avoid string flags. Export sorts by order and then lowercase image name.</li>
+<li>A report URL can supply IDs. An explicit workspace override takes precedence over the row workspace. The overrides object can then replace the report or both IDs. Verify corresponding freshness bindings and delivery configuration too.</li>
+<li><code>resolve_pages</code> caches the page list per workspace/report. An internal page ID must match exactly once. Without it, the visible name must be unique. Supplying both checks for renames. Keep a page's saved filters, bookmark and report-level export filter distinct. A free-text filter is rejected. The engine accepts at most one API filter expression and an optional bookmark with either name or state.</li>
+</ol>
+<h3>Power BI calls</h3>
+<p><code>PowerBIClient</code> (lines 292–414) uses the base https://api.powerbi.com/v1.0/myorg and a token provider. Paths below start under <code>/groups/{workspace}</code>. Model calls use the bound dataset workspace. Report calls use the report workspace.</p>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Method and suffix</th>
+<th>Request and expected response</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET <code>/reports/{report}/pages</code></td>
+<td>Match name and displayName in value</td>
+</tr>
+<tr>
+<td>GET <code>/reports/{report}</code></td>
+<td>Match datasetId and available datasetWorkspaceId against the rule or exemption</td>
+</tr>
+<tr>
+<td>POST <code>/datasets/{dataset}/refreshes</code></td>
+<td>Optional NoNotification refresh. Extract a GUID from Location, RequestId or x-ms-request-id</td>
+</tr>
+<tr>
+<td>GET <code>/datasets/{dataset}/refreshes?$top=10</code></td>
+<td>Match the accepted requestId uniquely and await Completed. Unknown, InProgress and NotStarted continue polling</td>
+</tr>
+<tr>
+<td>POST <code>/datasets/{dataset}/executeQueries</code></td>
+<td>One DAX query with includeNulls true. Expect one error-free result and table. A watermark needs one row and only the specified column, normally [DataAsOf]</td>
+</tr>
+<tr>
+<td>POST <code>/reports/{report}/ExportTo</code></td>
+<td>One request per page. Save the returned export id</td>
+</tr>
+<tr>
+<td>GET <code>/reports/{report}/exports/{id}</code></td>
+<td>Poll NotStarted or Running. Succeeded permits download. Failed, Cancelled, unexpected state or timeout stops the batch</td>
+</tr>
+<tr>
+<td>GET <code>/reports/{report}/exports/{id}/file</code></td>
+<td>Download and validate the content</td>
+</tr>
+</tbody>
+</table></div>
+<p>Minimal payload from <code>export_payload</code> (lines 280–290), with an illustrative placeholder.</p>
+<pre><code class="language-json">{&quot;format&quot;:&quot;PNG&quot;,&quot;powerBIReportConfiguration&quot;:{&quot;pages&quot;:[{&quot;pageName&quot;:&quot;&lt;internal-page-id&gt;&quot;}]}}
+</code></pre>
+<p>Optional bookmark attaches to the page. reportLevelFilters and identities attach to powerBIReportConfiguration. Keep real identities private. Default polling is 10 seconds with a 1,200-second deadline per refresh or export. Individual calls default to 60 seconds without redirects. Up to five request attempts allow one 401 retry, 429 backoff using numeric Retry-After bounded to 1–60 seconds, and GET retries for transport errors and 500/502/503/504. A transport failure on a POST stops processing because the server may have accepted it.</p>
+<h3>What the date checks prove</h3>
+<p>The <a href="../warehouse-freshness-recovery.html">Warehouse release</a> records the current-published inventory snapshot using Inventory Snapshot UTC on both Warehouse pages. It made OTD work-order and EPS source dates advisory. It does not establish today's deployed DAX. In the code, each exported report needs exactly one rule or an explicit, explained exemption tied to its model. At least one blocking check must remain. A refreshed model can expose the latest published batch even when that batch is old.</p>
+<ul>
+<li><code>run_exports</code> (724 onward) resolves pages first. Optional model refresh verifies bindings and refreshes each distinct declared model once per attempt. The upstream-ready gate, if configured, still applies during recovery.</li>
+<li><code>check_freshness</code> (560–666) accepts 1–20 named watermarks per rule. Queries begin with EVALUATE. Timestamp values use their zone or sourceTimeZone, default UTC. Convert to America/Chicago with daylight saving. A business_date retains the supplied date. Reject blank, invalid or future values. Enforce the Central day for regular checks.</li>
+<li><code>verify_source_snapshot</code> (485–557) handles optional unchanged CDC sources such as the historical Smartsheet case. Require a same-day canonical run PASS and a PASS publication receipt with valid timestamps, matching reviewed sheet sets and versions, and matching model SheetId, Version and BatchId tuples. Re-read both receipts to detect changes. The publication can be older if its versions still match. A missing check, failed publication or unpublished change cannot count as verified unchanged. The strict controller additionally requires the actual data date to equal today. Current use of this optional rule is <strong>[NOT VERIFIED]</strong>.</li>
+<li>Check beforeExport, render the full batch to temporary storage, then check beforePublication. Compare report, dataset, check name, Central watermark, expected date and source evidence. A change during rendering holds the batch. A successful decode alone cannot prove the correct filters or chart content. Compare both Warehouse headers with the evidence and inspect each expected page.</li>
+</ul>
+<h3>Retry and override decisions</h3>
+<p>Source anchors include <code>MorningRetry</code> (39–97), <code>validate_stale_dates</code> (110–122), <code>run_exports</code>, <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pipeline-content.template.json">pipeline policy</a> and <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage_deploy.py">delivery validation</a> lines 88–178.</p>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Condition</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Late watermark before export</td>
+<td>Default in-attempt wait up to 600 seconds, polling every 30 seconds. If still stale, the retry helper writes Stale and raises StaleDataError with TV_DISPLAY_STALE_RETRYABLE: only when eligible</td>
+</tr>
+<tr>
+<td>Another attempt</td>
+<td>Same Central business day, fewer than four attempts, and now plus 900 seconds strictly before 09:00. Fabric policy allows three retries. The helper records state across sessions. Changing its delay alone does not change the pipeline interval</td>
+</tr>
+<tr>
+<td>Cutoff</td>
+<td>A decision at 08:45 with a 15-minute delay cannot schedule another eligible retry. The cutoff governs retries, not the completion time of a running export. A first manual strict check after 09:00 can still succeed with current data</td>
+</tr>
+<tr>
+<td>Terminal fallback explicitly enabled</td>
+<td>Requires bounded retries and terminal evidence. On a stale decision with no eligible retry, the engine checks every dated observation against the configured 0–2 Central calendar days and records PublishedWithStaleData. The delivery notebook checks both phases and the matching CompletedWithStaleData retry record. Missing or malformed dates cannot establish eligibility</td>
+</tr>
+<tr>
+<td>Second-phase failure</td>
+<td>The initial guard has the retry-marker handler. The callback inside publish_batch has no equivalent outer retry.stale handler. Do not count on a retry for a mid-render change, late second-phase error or malformed evidence</td>
+</tr>
+<tr>
+<td>Manual override</td>
+<td>The wrapper verifies the Fabric job's invokeType equals Manual using the actual pipeline and run IDs. It records SkippedByExplicitOverride and the reason. Delivery requires matching reason, IDs, today's Central date and manual verification. This bypass skips normal date checks and has no automatic two-day age ceiling on source data</td>
+</tr>
+<tr>
+<td>Controller launch</td>
+<td>Forces freshness and model refresh on, both override and fallback off. Warning batches are rejected before Gallery</td>
+</tr>
+</tbody>
+</table></div>
+<p>The fallback decision uses dated evidence. A failed optional source proof can also produce StaleDataError. Never infer publication success from fallback. Review the actual reason before use. The legacy string false/no/0 for freshness_required is translated by the wrapper and delivery expression to override with a default reason if blank. Prefer an explicit manual reason. Disabling retries alone leaves freshness enforced.</p>
+<h3>OneLake evidence</h3>
+<p>Under the chosen output root, normally <code>LH_TV_Display/Files/TV-Display</code>, inspect these files in Explorer. A validation run has its own root and pointer.</p>
+<pre><code class="language-text">latest.json
+freshness-retries/&lt;pipeline-run-guid&gt;.json
+runs/&lt;batch-id&gt;/images/&lt;logical-name&gt;.png
+runs/&lt;batch-id&gt;/manifest.json
+runs/&lt;batch-id&gt;/_SUCCESS.json
+runs/&lt;batch-id&gt;/_FAILED.json       (best effort on failure)
+</code></pre>
+<p><code>validate_png</code> (415–444) accepts a PNG or single-PNG ZIP, checks 50 MiB limits and at most 50 million pixels, verifies and decodes with Pillow, then records dimensions, size and SHA-256. <code>publish_batch</code> (668–721) uses UTC timestamp plus a random suffix for batch IDs. exportedAtUtc is set when building the batch. It is not the inventory timestamp.</p>
+<p>After validation, write images, succeeded manifest, success marker, then latest.json. These are separate writes. A failed export may leave incomplete files. Stop on contradictory markers or an unexpected pointer. Compare runId, pipelineRunId, environment, enabled rows, paths and hashes. The export pointer can advance before delivery fails. For the last accepted playlist, use the <a href="#deployment">deployment history</a>.</p>
+<p class="back"><a href="#contents">Contents</a> · <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/docs/Handover_Docs/export-and-freshness.md">Markdown on GitHub</a></p>
+</article>
+<article id="deployment">
+<div class="eyebrow">06 / 09</div>
+<h2>piSignage API and deployment</h2>
+<blockquote>
+<p>Public edition. Target names, account values and recipient labels are examples. Use the approved configuration for actual values and activity names.</p>
+</blockquote>
+<p><a href="#runbook">Runbook</a> · <a href="#operations">Recovery procedures</a></p>
+<p>Follow <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/NB_PiSignage_Deploy.ipynb">NB_PiSignage_Deploy</a> and its <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/build_pisignage_deploy.py">builder</a>. The builder embeds <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage_delivery.py">delivery helpers</a>, <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage_cleanup.py">cleanup</a> and <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage_deploy.py">deployment runtime</a>. The entry point is run_deployment. The older PiSignageClient, make_plan and deliver functions in the helper module describe another path. The runtime imports read_batch, group_ids, fingerprint and DeliveryError from that module. Live code parity is <strong>[NOT VERIFIED]</strong>.</p>
+<h3>What each mode does</h3>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Settings</th>
+<th>Effects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ENABLED=False</td>
+<td>Returns Disabled before credential retrieval or source processing</td>
+</tr>
+<tr>
+<td>ENABLED=True, DRY_RUN=True</td>
+<td>Reads and validates source, signs in, reads playlist, group, players and consumers, writes a dry-run result in OneLake. Skips live asset inventory collision checks, uploads, group deployment, cleanup and lock acquisition</td>
+</tr>
+<tr>
+<td>DRY_RUN=False, DEPLOY_GROUP=False</td>
+<td>Test profile only. Can upload, replace the unassigned pilot playlist and run enabled cleanup</td>
+</tr>
+<tr>
+<td>DRY_RUN=False, DEPLOY_GROUP=True</td>
+<td>Can update assigned playlist and target group. Production requires this group flag even for preview. Cleanup is independently gated</td>
+</tr>
+</tbody>
+</table></div>
+<p>Use actual Booleans. A dry run can trigger a new-location login prompt and cannot prove upload permissions. The pipeline can also generate new exports or send failure alerts during a preview. See <a href="#parameters">typed parameters</a>.</p>
+<h3>Authentication and endpoint inventory</h3>
+<p>The environment profile supplies the approved tenant API base URL. The generic notebook starts at <code>https://pisignage.com/api</code> with incomplete IDs. Validate the environment-specific host before obtaining credentials. The validator allows HTTPS piSignage hosts at /api and rejects explicit ports, userinfo, query and fragment.</p>
+<p>After batch checks, the runtime retrieves the approved Fabric connection via <code>utils.connections.getCredential</code>, decodes credentialData, checks the username against the configured API account and requires the password. HostedApi starts a requests.Session, accepts a token at the top level or under data, then uses x-access-token for that session. No token persistence, renewal timer or unattended OTP handler appears here. A provider of otp or missing token stops delivery. Credential rotation and any recurring challenge require the account owner or support. Token lifetime, mailbox handling, MFA policy and current eligibility are <strong>[NOT VERIFIED]</strong>. Never print auth responses or credential values.</p>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Request relative to API base</th>
+<th>Wrapper and purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>POST /session</td>
+<td>HostedApi constructor sends email field, password and getToken=true. Only permitted non-GET during dry run</td>
+</tr>
+<tr>
+<td>GET /playlists/{encodedName}</td>
+<td>target_snapshot reads the exact playlist. Delivery rechecks after upload and replacement. Cleanup reads full references</td>
+</tr>
+<tr>
+<td>GET /groups/{encodedId}</td>
+<td>Verify configured ID and name, assignment when deploying, schedule and read-back</td>
+</tr>
+<tr>
+<td>GET /players?page={zeroBasedPage}&amp;per_page=100</td>
+<td>Inventory up to 100 pages. Validate count and exact sorted member names, including offline players</td>
+</tr>
+<tr>
+<td>GET /groups</td>
+<td>Find every playlist consumer and inspect group references</td>
+</tr>
+<tr>
+<td>GET /files</td>
+<td>Live filename collision checks and cleanup inventory</td>
+</tr>
+<tr>
+<td>POST /files</td>
+<td>One multipart assets field per file with image/png. Require one returned registration row with the exact assigned name and byte count</td>
+</tr>
+<tr>
+<td>POST /postupload</td>
+<td>Register uploaded rows with categories containing the group name</td>
+</tr>
+<tr>
+<td>GET /files/{encodedFilename}</td>
+<td>Confirm registration by name, up to 12 attempts, five seconds apart. Selected temporary HTTP errors include 404, 429, 500, 502, 503 and 504</td>
+</tr>
+<tr>
+<td>POST /playlists/{encodedName}</td>
+<td>Copy playlist metadata and replace assets, then GET and compare</td>
+</tr>
+<tr>
+<td>POST /groups/{encodedId}</td>
+<td>Deploy with preserved playlist rows. Cleanup can separately prune eligible stale references and redeploy</td>
+</tr>
+<tr>
+<td>GET /playlists</td>
+<td>Cleanup enumerates playlists and checks TV_OFF has empty assets</td>
+</tr>
+<tr>
+<td>DELETE /files/{encodedFilename}</td>
+<td>Cleanup only, one verified unreferenced asset at a time</td>
+</tr>
+</tbody>
+</table></div>
+<p>HostedApi.call (257–295) disallows redirects, uses 90 seconds, checks HTTP 2xx and a JSON object, and requires success=true outside login. Get/post unwrap data. Upload uses call directly. A transport error can leave an uncertain result. Never automatically repeat a mutating request.</p>
+<h3>Follow a batch through delivery</h3>
+<ol>
+<li><code>read_batch</code> (delivery helper lines 157–198) prefers RUN_ID. Blank uses latest.json with canonical paths. Use an explicit ID for recovery. Require matching succeeded manifest and marker, environment, timezone-aware export timestamp, age from zero to MAX_SOURCE_AGE_HOURS (default 12), 1–200 images, unique names, canonical image paths, size, hash, PNG type and dimensions.</li>
+<li><code>validate_fresh_batch</code> checks the configured enabled set and provided report/workspace/page IDs. It compares supplied run IDs. Regular batches require the configured multiset of rules in both phases for today. Overrides and fallback carry extra evidence described in <a href="#freshness">freshness</a>. A two-day data concession never extends the separate batch-age limit.</li>
+<li><code>target_snapshot</code> checks group identity, exact player roster, no label expansion, and allowed consumers. The production profile explicitly allows an additional consumer group. Only Example-Group is targeted for deployment, but other consumers can see a changed shared playlist. Confirm their current scope before a live push. Dev staging refuses any assigned pilot playlist.</li>
+<li><code>asset_filename</code> converts manifest exportedAtUtc to Chicago time. The result is <code>fabric-tv-&lt;logical-stem-up-to-96-characters&gt;-YYYYMMDD-HHMMSS.png</code>. OneLake logical names stay fixed. Duplicate or already registered filenames stop the run, including possible repeated clock times. Do not overwrite a collision.</li>
+<li><code>deliver_batch</code> uses ascending integer manifest order and lowercase name for ties. It sets duration from SLIDE_SECONDS (default 20), selected=true and isVideo=false. Replacement covers the entire assets list. A manually added slide can disappear. The <a href="../NB_PiSignage_Deploy_Documentation-v2.html">older reference</a> shows dynamic MIME detection, live ordering, PREFERRED_SLIDE_ORDER and folder modification time. Those behaviors are absent from this runtime. The player-side JSON is managed by piSignage. The notebook does not upload a separate local playlist JSON.</li>
+<li>After registration, recheck target and compare playlist fingerprint and group playlist rows to the initial snapshot. Read back the replaced assets. For group deployment, append unique new filenames if assets is a list, omit server-managed deployedAssets, set deploy=true and check schedule rows again. DeploymentAccepted or PlaylistAccepted records server acceptance. playerReceiptVerified remains false.</li>
+</ol>
+<h3>Journals and safe cleanup</h3>
+<p>The target key is the first 24 hex characters of SHA-256 over API base, a vertical bar and playlist name. See SourceStore.lock, deliver_batch and run_deployment (181–249, 342–473).</p>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Root</th>
+<th>Relative evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SOURCE_FILES_PATH</td>
+<td><code>delivery/checkpoints/&lt;key&gt;/&lt;batch&gt;.json</code> stores previous playlist/group, manifest fingerprint, pending writes and accepted assets</td>
+</tr>
+<tr>
+<td>SOURCE_FILES_PATH</td>
+<td><code>delivery/results/&lt;batch&gt;.dry-run.json</code> or <code>.live.json</code> when the result write is reached</td>
+</tr>
+<tr>
+<td>STATE_FILES_PATH</td>
+<td><code>delivery/locks/&lt;key&gt;</code> and <code>delivery/state/&lt;key&gt;/active.json</code> coordinate live delivery across isolated output folders</td>
+</tr>
+<tr>
+<td>STATE_FILES_PATH under delivery/state/&lt;key&amp;gt.</td>
+<td>deployments/&lt;batch&gt;.json, recovery/&lt;batch&gt;/&lt;filename&gt;, cleanups/&lt;batch&gt;.json and optional recovery.json assetNames holds</td>
+</tr>
+</tbody>
+</table></div>
+<p>An atomic conditional OneLake create obtains a lock. Release uses the matching ETag. Exceptions inside the lock can retain it. A different active Deploying batch blocks the next delivery. Checkpoint states progress through Prepared, UploadPending, Uploaded, RegistrationPending, AssetsRegistered, PlaylistUpdatePending and optionally DeployPending. An accepted record with matching source fingerprint and current playlist assets returns PreviouslyAccepted. Other existing records require reconciliation. A successful repeat can still enter cleanup.</p>
+<p><code>register_batch</code> archives verified recovery bytes for accepted deliveries even when deletion is off. <code>plan_cleanup</code> keeps the current run and newest accepted batches by acceptedAtUtc (default two), holds, every playlist reference and other group references. Ownership requires accepted history for this API and playlist. Missing retained assets, label scope, uncertain audits, missing recovery evidence or too many candidates (default 50) block cleanup.</p>
+<p><code>cleanup_after_delivery</code> records inventory and the plan, verifies backup sizes and hashes, and may prune only the target group's stale references when deploying. It waits up to 13 reads five seconds apart for references to clear. Before each delete it takes a fresh snapshot and skips newly shared or absent files. It journals DeletePending, checks absence up to eight times, then checks retained files, playlists, schedules and other groups. An uncertain write requires manual reconciliation. Accepted delivery plus cleanup failure can fail the pipeline without undoing the accepted delivery.</p>
+<p><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/retention_preview.py">OneLake retention</a> separately previews completed source folders older than 30 days. It has no deletion implementation. Do not apply that period to piSignage assets or assume automatic purging of recovery PNGs.</p>
+<p class="back"><a href="#contents">Contents</a> · <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/docs/Handover_Docs/pisignage-api-and-deployment.md">Markdown on GitHub</a></p>
+</article>
+<article id="player">
+<div class="eyebrow">07 / 09</div>
+<h2>The target player and the TV</h2>
+<blockquote>
+<p>Public edition. Target names, account values and recipient labels are examples. Use the approved configuration for actual values and activity names.</p>
+</blockquote>
+<p><a href="#runbook">Runbook</a> · <a href="#deployment">Deployment evidence</a></p>
+<h3>What the available records establish</h3>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Evidence and limits</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Device</td>
+<td><a href="../full-setup.html">Setup guide</a> describes Raspberry Pi 5. <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage-targets.json">Target profiles</a> expect ExamplePlayer as the only member of Example-Group. Physical board revision, location, serial, player license, device ID, installed OS/player versions and current membership are <strong>[NOT VERIFIED]</strong></td>
+</tr>
+<tr>
+<td>Playback</td>
+<td>The final TV_OFF section of the <a href="../release-2026-12-09.html#tv-off-default">Dec 9 release</a> records TV_OFF as default after testing and Operations at 06:00–17:00 on configured days. It supersedes the earlier temporary Operations default in that document. Actual weekdays, device timezone, exceptions and current settings are <strong>[NOT VERIFIED]</strong></td>
+</tr>
+<tr>
+<td>Rotation</td>
+<td>Six accepted images at 20 seconds each imply about two minutes per uninterrupted cycle. This assumes the same list and timing with no interruptions</td>
+</tr>
+<tr>
+<td>Network loss</td>
+<td>The release records onlineOnly=false for Operations. Already downloaded images can remain eligible during the playback window. The device needs power, a correct clock, intact cached media and a working display. New content requires connectivity. A physical outage test is <strong>[NOT VERIFIED]</strong></td>
+</tr>
+<tr>
+<td>Cache</td>
+<td>The <a href="../NB_PiSignage_Deploy_Documentation-v2.html">reference guide</a> reports a Terminal check under <code>/home/pi/media/</code> and <code>__Example-Operations.json</code>. Confirm those paths for the installed player version. The Fabric runtime updates the server playlist through the API</td>
+</tr>
+<tr>
+<td>TV power</td>
+<td>TV_OFF is a playlist setting. Evidence for physical power switching, HDMI-CEC support, wiring, automation commands or a hardware timer is <strong>[NOT VERIFIED]</strong></td>
+</tr>
+<tr>
+<td>Access</td>
+<td><a href="../it-handoff.html">IT handoff</a> requests remote support. The earlier <a href="../full-setup.html">Chromium guide</a> describes a browser prototype. The installed SSH/VPN/desktop method, kiosk startup and anti-sleep configuration are <strong>[NOT VERIFIED]</strong></td>
+</tr>
+</tbody>
+</table></div>
+<h3>Verify a deployment at the screen</h3>
+<ol>
+<li>Record the expected playlist, batch ID, timestamped filenames and acceptedAtUtc from the delivery record. Compare local time, selected days and the intended playback window. An upload can succeed outside the window.</li>
+<li>In the approved piSignage console, inspect Groups → Example-Group and the configured and deployed playlist rows. Confirm the roster and check for TV_OFF, scheduling exceptions and an online-only restriction. Use the playlist preview to check content and order.</li>
+<li>In Screens, inspect ExamplePlayer's last connection, sync state and reported playback if available. For an offline player, have onsite support check power, network reachability, DNS, time sync, storage and outbound connectivity to the approved signage service. Exact firewall rules and remote ports are <strong>[NOT VERIFIED]</strong>. The Fabric API host alone does not establish a player firewall allow-list.</li>
+<li>If approved Terminal access already exists, compare the cached filenames and playlist manifest to the server's accepted list. Avoid editing player-managed files. A missing cache or stale manifest after reconnect needs player support.</li>
+<li>Ask onsite staff to confirm the TV input, picture, visible Warehouse timestamp and a full rotation. Record device time, first and last slide, and any blank interval privately. If preview works but the TV stays blank, check HDMI input/cable, TV sleep and Pi display output before changing the pipeline.</li>
+</ol>
+<p>For replacement hardware, obtain the organization's registration and recovery procedure from IT. Confirm the intended group and exact one-player roster before enabling deployment. Do not install the older Chromium refresh helper on a managed player based on these notes alone. A replacement registered alongside the target player can block the exact-roster check in <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage_deploy.py">target_snapshot</a>.</p>
+<p class="back"><a href="#contents">Contents</a> · <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/docs/Handover_Docs/player-and-hardware.md">Markdown on GitHub</a></p>
+</article>
+<article id="operations">
+<div class="eyebrow">08 / 09</div>
+<h2>Operator procedures and troubleshooting</h2>
+<blockquote>
+<p>Public edition. Target names, account values and recipient labels are examples. Use the approved configuration for actual values and activity names.</p>
+</blockquote>
+<p><a href="#runbook">Runbook</a> · <a href="#parameters">Mappings</a> · <a href="#evidence">Evidence</a></p>
+<p>These are procedures for future authorized operations. No operation was executed for this handover. The examples follow repository contracts. Installed parameter parity and today's schedule are <strong>[NOT VERIFIED]</strong>. Enter overrides in the Run dialog for one invocation. Changing a saved default affects other callers.</p>
+<h3>1. Preview and run the chain</h3>
+<p>Use the <a href="../crm-manual-controller.html">manual launcher guide</a>, <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/build_crm_morning_controller.py">launcher builder</a> and <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/crm_morning_controller.py">controller</a>.</p>
+<ol>
+<li>Choose the intended workspace → PL_CRM_Morning_Readiness_Manual → Run. Check Monitor for active controller, Gold, TV and Gallery runs and inspect their timers. If the three child timers are enabled, controller preflight blocks. Establish ownership with the scheduler owner before launching. Keep SAP and Silver independent.</li>
+<li>Preview with EXECUTE=false, MAX_WAIT_SECONDS=0, REQUEST_ID empty, DYNAMICS_REQUIRED=false. In history open Run_Manual_Readiness_Controller and inspect status, readiness, blockers, advisories and plannedStages. A green launcher can return Blocked. Preview uses compute and reads job evidence.</li>
+<li>Resolve required SAP or conflicting-run blockers. When Dynamics is optional, missing Silver or CRM prerequisites can yield a Ready plan with Gold skipped. Confirm LatestAvailable OTD is acceptable. If Gold starts it must pass publication.</li>
+<li>For a new run set EXECUTE=true, MAX_WAIT_SECONDS=600 and leave REQUEST_ID empty. The launcher sets RUN_MODE=manual. VALIDATION_ONLY=true isolates production TV output and Gallery destinations, disables Pi delivery, Gallery deletion/cleanup and Gallery email. Dev uses validation scope automatically. <strong>Both paths can launch Gold, refresh production models and write SharePoint files.</strong> Use section 2 for TV export without refresh. Use VALIDATION_ONLY=false in prod only for intended normal distribution.</li>
+<li>Submit once. Capture the controller UUID, each accepted job ID and the exact batch. Check the controller journal, both model refreshes, strict Warehouse checks, TV child completion, Gallery child completion and the recipient evidence. A completed same-day request ID can return AlreadyCompleted. An incomplete ID cannot resume stages. A new ID means new work.</li>
+<li>On NeedsReconciliation inspect <code>controller-&lt;environment&gt;/locks/last-owner.json</code>, morning.lock, the runs journal and Monitor. Resolve any SubmissionStarting state against actual child history before retry. Obtain an owner-reviewed lock recovery if needed. No automatic takeover is implemented.</li>
+</ol>
+<h3>2. Export only into a fresh dev location</h3>
+<p>In Data Platform - Dev &amp; Test, select PL_TV_Display_Export_Parameterized → Run. Match both storage pairs and test configuration against the <a href="#parameters">mapping table</a>. Use the following partial parameter set with an unused folder name in place of the placeholder. Leave the injected run identifiers alone.</p>
+<pre><code class="language-json">{
+  &quot;environment&quot;: &quot;test&quot;,
+  &quot;mode&quot;: &quot;export&quot;,
+  &quot;output_files_path&quot;: &quot;Files/TV-Display/validation/&lt;unique-request&gt;&quot;,
+  &quot;refresh_models_before_export&quot;: &quot;false&quot;,
+  &quot;freshness_required&quot;: &quot;true&quot;,
+  &quot;freshness_timezone&quot;: &quot;America/Chicago&quot;,
+  &quot;freshness_override&quot;: false,
+  &quot;freshness_override_reason&quot;: &quot;&quot;,
+  &quot;freshness_retry_enabled&quot;: &quot;true&quot;,
+  &quot;freshness_retry_cutoff&quot;: &quot;09:00&quot;,
+  &quot;freshness_retry_delay_seconds&quot;: &quot;900&quot;,
+  &quot;freshness_final_fallback_enabled&quot;: false,
+  &quot;pisignage_enabled&quot;: false,
+  &quot;pisignage_dry_run&quot;: true,
+  &quot;pisignage_cleanup_enabled&quot;: false,
+  &quot;stale_notice_enabled&quot;: false
+}
+</code></pre>
+<ul>
+<li>Check the upstream gate before starting. Set upstream_ready to the string true only when required and supported by real evidence. Failure emails can still fire. stale_notice_enabled only controls stale notices.</li>
+<li>For page discovery alone choose validate. For data checks without PNG generation choose freshness. Both still use Fabric and Power BI. Only export can create the image set.</li>
+<li>Compare the isolated latest.json paths and success marker to the pipeline run. Check configured count, visual scope, filename, bytes, dimensions, hashes, both freshness phases and both Warehouse headers. Historical acceptance covered six images. Ensure the normal pointer stayed unchanged. The expected delivery result is Disabled.</li>
+<li>Stop on missing evidence, wrong environment, stale headers, contradictory markers or an unexpected delivery. Preserve the folder for diagnosis. See <a href="#freshness">export evidence</a>.</li>
+</ul>
+<h3>3. Preview an existing batch</h3>
+<p>Use NB_PiSignage_Deploy in a separately authorized invocation. Inspect its saved parameter cell and credential binding first. For a direct run, avoid persisting one-off production settings through autosave. If no per-run parameter mechanism is available, stop and obtain an approved launcher. The ordinary TV pipeline generates a fresh export and overrides RUN_ID.</p>
+<ol>
+<li>Supply the matching test profile from <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage-targets.json">targets</a>, including its reference, unassigned playlist, group and JSON roster. Set SOURCE_FILES_PATH to the exact export root, REPORT_CONFIG_PATH to the config path relative to the lakehouse, and STATE_FILES_PATH to the stable reviewed state root.</li>
+<li>Set ENABLED=True, DRY_RUN=True, CLEANUP_ENABLED=False and DEPLOY_GROUP=False for test. For an approved prod preview use the prod profile and DEPLOY_GROUP=True. Enter RUN_ID from the manifest and PIPELINE_RUN_ID from its pipelineRunId. Leave override and fallback false for a normal strict batch.</li>
+<li>Require DryRunPassed, intended names, image count, playersOnline and piSignageMutationsPerformed=false. Check the dry-run result under the source root. Stop on unexpected consumers or ambiguous scope. This performs login and writes a result. It does not prove live upload capability.</li>
+</ol>
+<h3>4. Approved live push</h3>
+<p>Reconfirm the exact batch is still eligible and inspect the playlist backup, consumers and current jobs. For dev staging use DRY_RUN=False with DEPLOY_GROUP=False only on the unassigned pilot. For normal production use the mapped production group and playlist, DEPLOY_GROUP=True and DRY_RUN=False. Keep cleanup off for a targeted recovery until history is reviewed. A pipeline invocation instead uses pisignage_enabled=true and pisignage_dry_run=false with mode=export and generates a new batch.</p>
+<p>Expect PlaylistAccepted for staging or DeploymentAccepted for group delivery. PreviouslyAccepted requires matching evidence. Compare the assets, slide timing and preserved schedule to the checkpoint. Check cleanup separately and <a href="#player">confirm player playback</a>. Stop on any ambiguous POST. A direct deployment notebook run does not itself start Gallery or the TV pipeline's alert activities.</p>
+<h3>5. Add, remove or reorder a report page</h3>
+<ol>
+<li>Back up the actual dev reports.test.json and production reports.prod.json under Files/TV-Display/config privately. Inspect <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/export_engine.py">normalization</a> and the report's page metadata. Confirm the correct live report and workspace, especially after republishing.</li>
+<li>In dev add an images entry following this illustrative shape. Replace placeholders. Retain any deliberate bookmark, exportFilters or identity requirements of the approved source.</li>
+</ol>
+<pre><code class="language-json">{&quot;enabled&quot;:true,&quot;workspaceId&quot;:&quot;&lt;dev-workspace-guid&gt;&quot;,&quot;reportId&quot;:&quot;&lt;dev-report-guid&gt;&quot;,&quot;pageId&quot;:&quot;&lt;internal-page-name&gt;&quot;,&quot;pageName&quot;:&quot;&lt;exact-visible-title&gt;&quot;,&quot;imageName&quot;:&quot;operations-example.png&quot;,&quot;order&quot;:70,&quot;duration&quot;:20}
+</code></pre>
+<ol start="3">
+<li>For removal set enabled=false or remove the entry. Adjust numeric order for reordering. Update freshnessChecks or freshnessExemptReports if the report set changes. Check source report bindings, configured selection and Gallery labels. Delivery uses SLIDE_SECONDS globally. The next replacement drops assets outside the configured list.</li>
+<li>Validate page lookup and strict export in dev, inspect each image, preview and test the unassigned playlist. Verify downstream Gallery selection if its audience changes. Freeze the accepted config and promote with production report/page bindings using section 12. Restore the backup if validation fails.</li>
+</ol>
+<h3>6. Add a plant, department or business unit</h3>
+<p>Review <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/snapshot_profiles.py">snapshot_profiles.py</a> and <a href="../snapshot-naming-expansion-plan.html">expansion plan</a>. The validator allows the reviewed site profile contracts. A new JSON name alone will fail. Existing scope includes all-plant FC Service and unchanged EPS. Confirm page filters and audience before reuse.</p>
+<p>Define separate approved report configuration, export root, profile, display stem, recipients, SharePoint folder, playlist, group roster, credentials and allowed consumers. Keep deployment history scoped to the correct API and playlist. In dev extend the validator and mappings deliberately. Audit hardcoded report/model IDs, controller profiles, Gallery naming, cleanup ownership and the Azure three-item scope. Test isolation, including adding and retiring a page and verifying other audiences remain untouched. Do not copy Operations mail or production targets into a new pilot.</p>
+<h3>7. Change email recipients</h3>
+<ul>
+<li>TV alert recipients use failure_watchdog_email and failure_owner_email. Review <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/build_pisignage_deploy.py">builder</a> and <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/azure-devops/tv-display.parameters.yml">YAML</a> together. Inspect both failure branches and stale notices after mapping. A temporary Run override applies to that invocation.</li>
+<li>Gallery distribution uses <code>Files/TV-Display/gallery-automation-dev/config/email.dev.json</code> and the corresponding <code>gallery-automation-prod/config/email.prod.json</code> under Files/TV-Display. See <a href="../gallery-daily-email.html">Gallery email</a> and <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/gallery_delivery_email.py">recipients</a>. Back up privately. Update recipients and approvedRecipients together. They must match after normalization, with 1–50 unique approved company addresses. Confirm access to all images and the SharePoint links.</li>
+<li>Use no-send validation first and an authorized self-only email test before broader rollout. Check provider acceptance and actual receipt separately. Restore the prior configuration on mismatch. Do not edit shared PL_Email to change Gallery distribution.</li>
+</ul>
+<h3>8. Handle late data or an approved manual override</h3>
+<p>Check the <a href="#freshness">freshness decision table</a>, Central business date, exact SAP publication, model refresh ID, current published inventory timestamp, retry journal and failed phase. If the upstream data is now available, run strict recovery first. The controller always rejects warning batches.</p>
+<p>For a separately approved exception, use a <strong>manual TV pipeline invocation</strong> with the isolated settings in section 2 and the following replacements. Use a real reason identifying the incident and evidence.</p>
+<pre><code class="language-json">{&quot;mode&quot;:&quot;export&quot;,&quot;freshness_required&quot;:&quot;true&quot;,&quot;freshness_override&quot;:true,&quot;freshness_override_reason&quot;:&quot;&lt;approved incident and reason&gt;&quot;,&quot;freshness_retry_enabled&quot;:&quot;false&quot;,&quot;freshness_final_fallback_enabled&quot;:false}
+</code></pre>
+<p>Expect SkippedByExplicitOverride with matching Manual invocation, current Chicago date, pipeline ID evidence and reason. Verify the images manually. Any delivery must use the matching evidence and separately approved live settings. Do not fabricate dates, change saved defaults or force the controller to accept it. If verification fails, hold the previous playlist.</p>
+<h3>9. Diagnose by symptom</h3>
+<p>The escalation roles below are suggested contacts. Named support assignments are <strong>[NOT VERIFIED]</strong>.</p>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Evidence and response</th>
+<th>Suggested owner</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Controller Blocked</td>
+<td>Inspect active jobs, child schedules and publication activities. Resolve duplicate ownership before launching</td>
+<td>Fabric scheduler owner</td>
+</tr>
+<tr>
+<td>StaleDataError</td>
+<td>Compare both Warehouse dates and retry journal. Verify publication and model framing. Retry strictly once ready</td>
+<td>SAP and BI owners</td>
+</tr>
+<tr>
+<td>Missing beforeExport evidence</td>
+<td>Check batch, manual flag, reason and pipeline run provenance. A disabled check alone cannot supply delivery evidence</td>
+<td>TV developer</td>
+</tr>
+<tr>
+<td>401/403 on pages, queries or export</td>
+<td>Identify failing API and runtime identity. Check report access, model Read + Build, service principal eligibility and applicable tenant allow-list. Token scopes alone do not prove authorization</td>
+<td>Fabric admin</td>
+</tr>
+<tr>
+<td>429, timeout or capacity failure</td>
+<td>Check export ID, capacity and concurrent requests. Allow bounded backoff, then reconcile accepted requests before resubmission</td>
+<td>Capacity admin</td>
+</tr>
+<tr>
+<td>Invalid JSON conversion before Python</td>
+<td>Check pipeline String default, @string expression and actual notebook cell. Use JSON text for lists and actual Boolean flags</td>
+<td>Pipeline owner</td>
+</tr>
+<tr>
+<td>OTP, missing token or login failure</td>
+<td>Stop repeated sign-ins. Check the approved connection, account owner and new-location policy. Never place codes or passwords in the notebook</td>
+<td>IT and piSignage support</td>
+</tr>
+<tr>
+<td>Wrong image or partial folder</td>
+<td>Compare run IDs, manifest mapping, hash, report filters and headers. Quarantine the batch operationally and preserve the last accepted set</td>
+<td>BI developer</td>
+</tr>
+<tr>
+<td>Group or consumer mismatch</td>
+<td>Check exact roster, assignments, labels and allowed consumers. Hold publication until reviewed</td>
+<td>Signage admin</td>
+</tr>
+<tr>
+<td>Offline or old slides</td>
+<td>Compare deployed playlist, cached files, clock and window. Check physical display after reconnection</td>
+<td>Site IT</td>
+</tr>
+<tr>
+<td>Successful TV but missing Gallery/email</td>
+<td>Inspect controller stage, exact BATCH_ID, warning policy, SharePoint copy results, send flags, recipients and mail receipt</td>
+<td>Gallery owner</td>
+</tr>
+</tbody>
+</table></div>
+<h3>10. Recover a partial delivery</h3>
+<p>Trace <a href="#deployment">checkpoint states</a> using the original source root and target key. Preserve logs privately. If export succeeded and no mutation was attempted, fix authentication or configuration, recheck age and provenance, then preview the same batch. If a write was attempted, compare pendingFilename, uploaded inventory, registered metadata, previousPlaylist, newAssets, and saved/deployed group rows. A timeout can conceal success.</p>
+<p>If the accepted checkpoint and playlist agree, avoid another upload. If only cleanup failed, use section 11. For pending writes or retained locks, reconcile with the signage and storage owners. A partial checkpoint cannot be resumed blindly by changing IDs. No supported automatic journal repair was found. When a fresh export is needed, resolve outstanding state first.</p>
+<h3>11. Preview cleanup or recover a retired file</h3>
+<p>Use <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage_cleanup.py">plan_cleanup</a> on a private offline copy of accepted records, audits, recovery holds, full playlist rows, groups and inventory. Compare kept run IDs, candidates and shared references. Verify each recovery PNG against its recorded hash and size. The separate <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage_cleanup_preview.py">preview helper</a> has a different history contract. DRY_RUN skips cleanup entirely. Never interpret a preview as deletion authorization.</p>
+<p>For a missing asset, find the accepted batch recovery entry and verified bytes. Review whether the filename is still in use, restore through the approved signage process and verify playlist and group read-back. Exact high-level restore tooling is <strong>[NOT VERIFIED]</strong>. Do not clear an uncertain audit or replay a DELETE. OneLake retention previews are separate from piSignage cleanup.</p>
+<h3>12. Release or roll back</h3>
+<ol>
+<li>In VS Code start from the intended Git branch. Review git status, git diff and file history. Inspect <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/AGENTS.md">project workflow</a>, <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/promote_frozen_tv_release.py">promotion code</a>, <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage_promotion.py">mapping checks</a> and <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/verify_frozen_tv_release.py">verification</a>. The older release_promotion.pipeline_for_target accepts only one activity. It cannot represent the integrated pipeline.</li>
+<li>Back up dev and target definitions, config, schedule payloads and normal pointers privately. Work in dev with its schedule off. Test the actual affected artifacts in an isolated run. For delivery releases include dry run, exclusive-lock check, approved unassigned pilot, repeat handling and alert acceptance. Record each run and hash. Freeze that exact version. Retest after any drift.</li>
+<li>Compare mapped production workspace, lakehouse, report IDs, notebook activities, credential references, nested mail calls, audience and safeguards. Preserve intentional model bindings. Review the actual promotion context and installation method. The Python helper writes cloud definitions/config and requires supplied context. It is not a standalone shell command. Do not run a second Azure publish over an accepted Fabric release.</li>
+<li>After release authorization, apply only the frozen mapped changes, then read them back. Repeat isolated production acceptance with the production profile and unique validation root. Verify every configured image and both date checks, compare schedules, normal pointers, identities and target definitions. Document distribution separately. Keep DW_Gold and unrelated model definitions untouched.</li>
+<li>If validation fails, stop further delivery. Check for intervening edits before restoring only affected target definitions/config from the matched backup. Verify hashes, report bindings and isolated export. A Git revert alone does not restore live content. For playlist rollback inspect previousPlaylist and previousGroup, confirm all previous assets exist or recover them, preserve any later schedule edits, then have the approved operator restore and deploy the intended group. Confirm on-device playback. Escalate ambiguous writes instead of assuming rollback.</li>
+</ol>
+<p>For Microsoft 365 Copilot, provide only approved redacted excerpts. A useful request is “Compare these two parameter manifests by name, type and environment. Identify drift and cite each row. Mark missing evidence.” Review the answer against the files and Fabric history. Access to local projects, private Git or runtime logs depends on the available connections.</p>
+<p class="back"><a href="#contents">Contents</a> · <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/docs/Handover_Docs/operations-and-troubleshooting.md">Markdown on GitHub</a></p>
+</article>
+<article id="evidence">
+<div class="eyebrow">09 / 09</div>
+<h2>Evidence register and open questions</h2>
+<blockquote>
+<p>Public edition. Target names, account values and recipient labels are examples. Use the approved configuration for actual values and activity names.</p>
+</blockquote>
+<p><a href="#runbook">Runbook</a> · <a href="#contents">Index</a></p>
+<p>The original local scan began December 30, 2026, at approximately 22:42 UTC. The working branch was codex/gallery-profile-latest at 3d9c417b407ca1676035a6a591e5084b5a35948d. The Warehouse WIP guide is included in documentation merge b53ac5e. This scan did not switch branches, fetch remote files or claim that this checkout matches the deployment.</p>
+<h3>How to interpret the records</h3>
+<ul>
+<li><strong>Repository</strong> means a behavior found in the named source or generated artifact. The local snapshot hashes below cover file bytes including line endings. Cloud definition hashes may use a different normalization.</li>
+<li><strong>Historical</strong> means a result described by an existing release record. The scan did not repeat those operations. Private evidence is referenced by location only.</li>
+<li><strong>[NOT VERIFIED]</strong> means there was no suitable current read-back. No live service calls, login, job execution, API probes, SQL operations or cloud changes were performed. No directly connected Fabric definition reader was available. The module checks were limited to local text, JSON and static syntax inspection.</li>
+<li><strong>Operator guidance</strong> describes future actions. Roles, rollout decisions and incident responses require judgment against the actual environment.</li>
+</ul>
+<h3>Release timeline</h3>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Historical evidence</th>
+<th>What it supports and where it stops</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dec 5 and 7, private release receipts</td>
+<td>Earlier report mappings, six-image migration, freshness rollout and identity caveats. The Dec 5 delivery item predates the integrated deploy mapping</td>
+</tr>
+<tr>
+<td><a href="../release-2026-12-09.html">Dec 9 release</a></td>
+<td>String roster correction, player target, group sharing, two accepted batches, later TV_OFF and offline eligibility</td>
+</tr>
+<tr>
+<td><a href="../warehouse-freshness-recovery.html">Dec 10 recovery</a></td>
+<td>Warehouse inventory gates, OTD advisory policy and isolated acceptance. An offline player left playback unconfirmed</td>
+</tr>
+<tr>
+<td><a href="../crm-manual-controller.html">Dec 14 controller</a></td>
+<td>Manual launcher, optional Dynamics, strict exact-batch validation and historical source failures. Optional routing did not repair the sources</td>
+</tr>
+<tr>
+<td><a href="../production-schedule-verification.html">Dec 15 schedule audit</a></td>
+<td>Successful live manual chain and competing timers. The controller-only schedule description cannot establish current ownership</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/gallery_filenames.py">Gallery naming</a> and <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/gallery_latest_pipeline.py">compatibility copy</a></td>
+<td>Profile-specific Latest and legacy compatibility behavior. Confirm actual Gallery job and recipient evidence separately</td>
+</tr>
+<tr>
+<td><a href="../warehouse-total-wip-goal-dev.html">Dec 28 WIP release</a></td>
+<td>Previous report-only release. Both isolated runs passed six PNGs and date checks. No playlist, Gallery or email update in that acceptance. The report records the TV timer enabled at 07:15 Central at preflight</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Checks before relying on a live deployment</h3>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Unresolved question</th>
+<th>Read-only evidence to request or inspect</th>
+<th>Why it matters</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>[NOT VERIFIED]</strong> Which scheduler owns today's chain?</td>
+<td>In each workspace inspect controller and Gold, TV, Gallery schedules, ownership, override payloads and latest invocation types. Record the observation time with zone</td>
+<td>The controller refuses competing child timers. A successful standalone TV job can coexist with a failed controller</td>
+</tr>
+<tr>
+<td><strong>[NOT VERIFIED]</strong> Which versions are installed?</td>
+<td>Compare parameter cells, activity dependencies, base types, retry expressions, notebook IDs, external references, compute settings, session tags and exported definitions with the source hashes</td>
+<td>The portable pipeline template excludes delivery and the historical mixed-media HTML differs from the PNG runtime</td>
+</tr>
+<tr>
+<td><strong>[NOT VERIFIED]</strong> What is enabled in OneLake?</td>
+<td>Inspect both private report configs, explicit rules and exemptions, report/page bindings, pointers, markers and prior receipt paths without running a notebook</td>
+<td>Establish actual count, ordering, freshness query and correct model workspace</td>
+</tr>
+<tr>
+<td><strong>[NOT VERIFIED]</strong> Which identity and endpoints work today?</td>
+<td>Inspect the saved activity connection type, authentication mode, owners and existing permission records without retrieving secrets. Check prior errors and accepted jobs</td>
+<td>Ownership alone does not establish runtime eligibility. See <a href="../dev-prod-release.html">identity history</a></td>
+</tr>
+<tr>
+<td><strong>[NOT VERIFIED]</strong> Which player and shared consumers are active?</td>
+<td>Obtain a current inventory, deployed schedule and device receipt from the signage owner. Compare to the profile and accepted asset set</td>
+<td>A shared playlist update may affect additional audiences. Playback requires separate proof</td>
+</tr>
+<tr>
+<td><strong>[NOT VERIFIED]</strong> What is the recovery state?</td>
+<td>Inspect most recent accepted checkpoint, recovery hashes, uncertain audit, active marker and locks. Check backups before any rollback</td>
+<td>Older delivery records and modified times cannot prove safe deletion</td>
+</tr>
+<tr>
+<td><strong>[NOT VERIFIED]</strong> Which publishing route is authorized today?</td>
+<td>Compare actual Azure Git items, release acceptance input and environment approval history with <a href="../azure-devops-tv-mappings.html">Azure documentation</a></td>
+<td>Validation-only success is insufficient evidence of publication</td>
+</tr>
+</tbody>
+</table></div>
+<p>For the next private handoff record the observation time, workspace, item ID, revision, activity input types, trigger and owner, controller request, TV run, batch, date checks, deployment state, actual player evidence, Gallery job and mail outcome. Redact private screenshots, query rows and credential values before sharing.</p>
+<h3>Local file fingerprints</h3>
+<div class="tables"><table>
+<thead>
+<tr>
+<th>Source</th>
+<th>SHA-256</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/AGENTS.md">AGENTS.md</a></td>
+<td>746816b5bcc90e6d2959c39ab52d8a1bd1cf2855ccbcfecdbc72fa0c43ad9010</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/build_bundle.py">fabric/build_bundle.py</a></td>
+<td>72dc74edf708d826a1d043a4a0b77aa11f0af087e834e57ce38979eb331fea32</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/export_engine.py">fabric/export_engine.py</a></td>
+<td>494669b26b51dbc9d86a11fe1a5dea4875695cb29fc6a3de6ad7e7187003c12c</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/NB_TV_Display_Export_Pilot.ipynb">fabric/NB_TV_Display_Export_Pilot.ipynb</a></td>
+<td>550e596473be0d166eb20f0667176ca44c1eb9702772025bd5c224e3b31bed98</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pipeline-content.template.json">fabric/pipeline-content.template.json</a></td>
+<td>d1d1cc3060599bf4f1bff529efe697b4dd7fec4c40a9cd024e950e273c097792</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/build_pisignage_deploy.py">fabric/build_pisignage_deploy.py</a></td>
+<td>ee982db3484ad4cd655753f4fd2f15e82053b6d998c8943af5e24d4ab5bef54c</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/NB_PiSignage_Deploy.ipynb">fabric/NB_PiSignage_Deploy.ipynb</a></td>
+<td>cc6e79a013eb380dbfdfaf8ca3c16e76ad76bf53ccf499ce8ed893593ead676e</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage_deploy.py">fabric/pisignage_deploy.py</a></td>
+<td>ebd77fc2334f5e740eb2356b39421db8b1937c42ddca2c76c09a3a5ed6707aab</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage_delivery.py">fabric/pisignage_delivery.py</a></td>
+<td>950b29f7307e324b9cb4d6f2899a6824078cf166c53c271642de33e3841fe917</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage_cleanup.py">fabric/pisignage_cleanup.py</a></td>
+<td>0136bb6831f9f60c8efbd9d31d0703c49651b4065710ca4639880591b348057a</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage-targets.json">fabric/pisignage-targets.json</a></td>
+<td>4bf42861204c24770900bca47e4823d64098b67c3e58e2559ca2a4287712eaa7</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/retention_preview.py">fabric/retention_preview.py</a></td>
+<td>3d77876e3eaaee4c9c4a18365feb786ae7dd625f11103e57c9b6cd0511a1bfea</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/crm_morning_controller.py">fabric/crm_morning_controller.py</a></td>
+<td>81a40564c4cae175553781bf2fc970b346f8d2bf2f2b6f4fe4312f9458ff19b5</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/build_crm_morning_controller.py">fabric/build_crm_morning_controller.py</a></td>
+<td>3a934c109d2fb68fe8f70af895c99c2d985e3cd4dad5bff5927f25be7e90da29</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/NB_CRM_Morning_Readiness.template.ipynb">fabric/NB_CRM_Morning_Readiness.template.ipynb</a></td>
+<td>7319ca95e230769f989647ad347877046b975b0791ea66ee68b839b236829371</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/promote_frozen_tv_release.py">fabric/promote_frozen_tv_release.py</a></td>
+<td>89f097356a294f5b2d1f5b8dd3f55ab8c57de02ddab19335c5b11e88207c39d4</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/pisignage_promotion.py">fabric/pisignage_promotion.py</a></td>
+<td>52b015377d406d776021546fcbfe9fc1380fc5a533b3f5305fc1cf93cb286c82</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/azure-devops/tv-display.parameters.yml">fabric/azure-devops/tv-display.parameters.yml</a></td>
+<td>dd2e7e8d989d3f7bf99677508c28ce3eb1b69fec89c8339ac79b9b5ad6323e15</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/azure-devops/deploy-tv-display.py">fabric/azure-devops/deploy-tv-display.py</a></td>
+<td>24a4124c709a77d0ed2e29fc436099c36ed5889a836bb1d62867cf54474ddf23</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/azure-devops/deploy-tv-display.yml">fabric/azure-devops/deploy-tv-display.yml</a></td>
+<td>1ba1ab91120bd17d44007732a2446f9953d927193f817685a15fc9cde56b8552</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/sharepoint_gallery.py">fabric/sharepoint_gallery.py</a></td>
+<td>ed6803127fd946898b0eeb998e320d9f522d215d6ebc82fafb870e4e7dc0b161</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/gallery_delivery_email.py">fabric/gallery_delivery_email.py</a></td>
+<td>a8e3d82099626b024f80ae63425680ab9aea6fa7156192baa5e56a45fd32866a</td>
+</tr>
+<tr>
+<td><a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/fabric/snapshot_profiles.py">fabric/snapshot_profiles.py</a></td>
+<td>5f6c20898afcabfa4fcab9c6d88b85d51765b6198298f39dea9390fcd27de236</td>
+</tr>
+</tbody>
+</table></div>
+<p class="back"><a href="#contents">Contents</a> · <a href="https://github.com/kabirutd/RaspberryPie-Display/blob/main/docs/Handover_Docs/evidence-and-open-questions.md">Markdown on GitHub</a></p>
+</article>
+</main>
+</body>
+</html>
